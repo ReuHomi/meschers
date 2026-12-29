@@ -1,0 +1,13 @@
+[workspace]
+members = ["core", "cli"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+repository = "https://github.com/ReuHomi/meschers"
+publish = false
+
+[workspace.dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

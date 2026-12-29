@@ -1,0 +1,239 @@
+use crate::{DVec2, DVec3, DepthDag, Error, Face, Mescher, Result, invalid};
+use glam::IVec3;
+use std::collections::{HashMap, HashSet};
+use std::f64::consts::TAU;
+
+fn assemble(
+    xy: Vec<DVec2>,
+    faces: Vec<Face>,
+    triangles: Vec<[DVec3; 3]>,
+    period: Option<f64>,
+    refresh: bool,
+) -> Result<Mescher> {
+    let dag = DepthDag::periodic(&triangles, period)?;
+    let depths: Vec<_> = triangles.iter().map(|f| f.map(|v| v.z)).collect();
+    let mut m = Mescher::project(xy, faces, &depths, dag)?;
+    if refresh {
+        m.charts = Some(crate::mesh::Charts {
+            offsets: depths.iter().map(|z| z[0]).collect(),
+            period,
+        })
+    }
+    Ok(m)
+}
+
+/// A tilted torus with a single global depth potential.
+pub fn torus() -> Result<Mescher> {
+    let (n, m) = (40, 16);
+    let id = |i: usize, j: usize| (i % n) * m + j % m;
+    let mut vertices = vec![];
+    let mut faces = vec![];
+    let rotation = glam::DQuat::from_rotation_x(0.72);
+    for i in 0..n {
+        for j in 0..m {
+            let (su, cu) = (TAU * i as f64 / n as f64).sin_cos();
+            let (sv, cv) = (TAU * j as f64 / m as f64).sin_cos();
+            let r = 2. + 0.66 * cv;
+            vertices.push(rotation * DVec3::new(r * cu, r * su, 0.66 * sv));
+            let [a, b, c, d] = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)];
+            faces.extend([[a, b, c], [a, c, d]]);
+        }
+    }
+    let triangles = faces.iter().map(|face| face.map(|v| vertices[v])).collect();
+    assemble(
+        vertices.into_iter().map(DVec3::truncate).collect(),
+        faces,
+        triangles,
+        None,
+        true,
+    )
+}
+
+/// Boundary of a periodic staircase of unit cubes. One circuit advances
+/// (L,L,L), exactly parallel to the orthographic view direction.
+pub fn penrose() -> Result<Mescher> {
+    const L: i32 = 5;
+    let axes = [IVec3::X, IVec3::Y, IVec3::Z];
+    let canonical = |p: IVec3| p - IVec3::splat(L * p.z.div_euclid(L));
+    let camera = |p: IVec3| {
+        let v = p.as_dvec3();
+        DVec3::new(
+            (2. * v.x - v.y - v.z) / 6f64.sqrt(),
+            (v.y - v.z) / 2f64.sqrt(),
+            v.element_sum() / 3f64.sqrt(),
+        )
+    };
+    let mut cubes = vec![];
+    let mut p = IVec3::ZERO;
+    for dir in axes {
+        for _ in 0..L {
+            cubes.push(p);
+            p += dir
+        }
+    }
+    let occupied: HashSet<_> = cubes.iter().copied().collect();
+    let mut ids = HashMap::new();
+    let mut xy = vec![];
+    let mut faces = vec![];
+    let mut triangles = vec![];
+    for p in cubes {
+        for (k, axis) in axes.iter().enumerate() {
+            for sign in [-1, 1] {
+                if occupied.contains(&canonical(p + *axis * sign)) {
+                    continue;
+                }
+                let a = if sign > 0 { p + *axis } else { p };
+                let (u, v) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
+                let mut quad = [a, a + u, a + u + v, a + v];
+                if sign < 0 {
+                    quad.swap(1, 3)
+                }
+                let indices = quad.map(|q| {
+                    *ids.entry(canonical(q)).or_insert_with(|| {
+                        xy.push(camera(q).truncate());
+                        xy.len() - 1
+                    })
+                });
+                for corners in [[0, 1, 2], [0, 2, 3]] {
+                    faces.push(corners.map(|k| indices[k]));
+                    triangles.push(corners.map(|k| camera(quad[k])));
+                }
+            }
+        }
+    }
+    assemble(xy, faces, triangles, Some(L as f64 * 3f64.sqrt()), true)
+}
+
+fn index(s: &str, n: usize) -> Option<usize> {
+    let i = s.split('/').next()?.parse::<isize>().ok()?;
+    let v = if i < 0 {
+        n.checked_add_signed(i)?
+    } else {
+        usize::try_from(i).ok()?.checked_sub(1)?
+    };
+    (v < n).then_some(v)
+}
+
+fn root(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i]
+    }
+    i
+}
+
+fn key(p: DVec3) -> [u64; 2] {
+    p.truncate()
+        .to_array()
+        .map(|v| if v == 0. { 0 } else { v.to_bits() })
+}
+
+// Auto-weld only reversed copies of boundary edges, leaving unrelated
+// layers at coincident screen points separate.
+fn seams(vertices: &[DVec3], faces: &[Face]) -> Vec<[usize; 2]> {
+    let mut edges = HashSet::new();
+    for &[a, b, c] in faces {
+        edges.extend([[a, b], [b, c], [c, a]])
+    }
+    let mut lookup: HashMap<_, [usize; 2]> = HashMap::new();
+    let mut pairs = vec![];
+    for &[i, j] in &edges {
+        if edges.contains(&[j, i]) {
+            continue;
+        }
+        let (a, b) = (key(vertices[i]), key(vertices[j]));
+        if a == b {
+            continue;
+        }
+        if let Some(&[u, v]) = lookup.get(&[b, a]) {
+            pairs.extend([[i, v], [j, u]]);
+        }
+        lookup.insert([a, b], [i, j]);
+    }
+    pairs
+}
+
+/// Import oriented OBJ triangles. Comments of the form "# weld 1 7"
+/// enumerate seam pairs explicitly. "# no-weld" disables automatic matching.
+pub fn from_obj(input: &str) -> Result<Mescher> {
+    let mut vertices = vec![];
+    let mut faces = vec![];
+    let mut weld = vec![];
+    let mut automatic = true;
+    for (line, s) in input.lines().enumerate() {
+        let err = || {
+            Error::Invalid(format!(
+                "invalid OBJ vertex, weld or triangular face on line {}",
+                line + 1
+            ))
+        };
+        let mut words = s.split_whitespace();
+        match words.next() {
+            Some("v") => {
+                let mut number = || {
+                    words
+                        .next()
+                        .and_then(|w| w.parse::<f64>().ok())
+                        .ok_or_else(err)
+                };
+                let point = DVec3::new(number()?, number()?, number()?);
+                if !point.is_finite() {
+                    return Err(err());
+                }
+                vertices.push(point);
+            }
+            Some("f") => {
+                let mut next = || {
+                    words
+                        .next()
+                        .and_then(|s| index(s, vertices.len()))
+                        .ok_or_else(err)
+                };
+                faces.push([next()?, next()?, next()?]);
+                if words.next().is_some_and(|w| !w.starts_with('#')) {
+                    return Err(err());
+                }
+            }
+            Some("#") => match words.next() {
+                Some("weld") => {
+                    automatic = false;
+                    let mut next = || {
+                        words
+                            .next()
+                            .and_then(|s| index(s, vertices.len()))
+                            .ok_or_else(err)
+                    };
+                    weld.push([next()?, next()?]);
+                }
+                Some("no-weld") => automatic = false,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    if automatic {
+        weld = seams(&vertices, &faces)
+    }
+    let mut parent: Vec<_> = (0..vertices.len()).collect();
+    for [a, b] in weld {
+        if key(vertices[a]) != key(vertices[b]) {
+            return Err(invalid("seam endpoints must agree in screen space"));
+        }
+        let (i, j) = (root(&mut parent, a), root(&mut parent, b));
+        parent[i.max(j)] = i.min(j);
+    }
+    let triangles = faces.iter().map(|f| f.map(|v| vertices[v])).collect();
+    let mut ids = HashMap::new();
+    let mut xy = vec![];
+    for (i, p) in vertices.iter().enumerate() {
+        let r = root(&mut parent, i);
+        if r == i {
+            ids.insert(i, xy.len());
+            xy.push(p.truncate())
+        }
+    }
+    for f in &mut faces {
+        *f = f.map(|v| ids[&root(&mut parent, v)])
+    }
+    assemble(xy, faces, triangles, None, false)
+}

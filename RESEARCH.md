@@ -1,0 +1,57 @@
+# Research notes
+
+[Overview](README.md) · [User guide](GUIDE.md) · [Dodik et al., 2025](docs/Meschers.pdf)
+
+## The two controls
+
+The torus is sampled on a 40 × 16 periodic grid and tilted about the x axis. All its depths come from a global scalar. The [Penrose generator](core/src/input.rs) walks five unit steps along each positive coordinate axis in turn. It keeps the exposed faces of the unit cubes along that walk and identifies vertices modulo the translation (5, 5, 5). Projection along (1, 1, 1) removes that translation from the screen and preserves its length as a depth period. The componentwise sum around a triangle is zero. A winding around the long way carries a depth of ±5√3.
+
+The two presets have the same topology. The difference is detected in the edge data, independently of the renderer. The Euclidean norm of the harmonic vector depends on sampling and can differ from the period along a particular loop.
+
+## Closedness and projection
+
+For an oriented edge from i to j, a row of $D=d_{01}$ contains −1 at i and +1 at j. Each row of $B=d_{12}$ records the three directed signs around a face. Thus $BD=0$. The [OBJ importer](core/src/input.rs) takes differences before welding the seam. Measurements of a shared edge are converted to a common orientation and averaged.
+
+Eliminating the identity block from Equation 4 gives
+
+$$BB^T\lambda = B\zeta',\qquad \zeta=\zeta'-B^T\lambda.$$
+
+This is the unit-weight least-squares projection. A closed connected component contributes one redundant constraint, so one multiplier is fixed there. Components with boundary need no such pin. The [tests](core/tests/geometry.rs) exercise both cases and check orthogonality of the correction.
+
+## Metric and normals
+
+Sections 3.4 and 4.1 describe ordering and normals derived from relative depths. Neither section prints an explicit cross-product formula. Following local integration in Section 3.1, use $p_a=(x_a,y_a,0)$, $p_b=(x_b,y_b,\zeta_{ab})$ and $p_c=(x_c,y_c,\zeta_{ac})$, taking signs from the oriented face. Then
+
+$$q=(p_b-p_a)\times(p_c-p_a),\qquad A_f=\|q\|/2,\qquad n_f=q/\|q\|.$$
+
+The basis gradient at a is $n_f\times(p_c-p_b)/(2A_f)$. Cyclic permutations give the other two columns. The barycentric mass $M$ accumulates one third of each incident area. The diagonal edge star $W$ accumulates half the cotangent opposite each edge. The face star contains inverse areas.
+
+The [sparse operators](core/src/dec.rs) use f64 and Rust LDLᵀ factorization. With $K=D^TWD$, the zero-form Laplacian is $M^{-1}K$. The full one-form action is $W^{-1} B^T A^{-1} B + D M^{-1}D^T W$. For closed inputs its curl term vanishes. For a nonzero curl and a singular edge star the implementation reports an error. Right triangles can have zero cotangent weights.
+
+## Hodge decomposition and smoothing
+
+Solve $Kz=D^TW\zeta$ with one fixed potential per connected component. Subtract $Dz$ to obtain the harmonic part $\omega$. The tests check both $B\omega=0$ and $D^TW\omega=0$.
+
+Let $H=(M+tK)^{-1}M$. Equation 6 on page 7 labels its result as the updated depth form and prints $\omega_0 + D(Hz-z)$. The quantity inside the parentheses is a **change** in potential. Taking the printed right side as the full update would return only $\omega_0$ at zero time. The preceding paragraph says to smooth the potential and recombine it with the harmonic part. The [implementation](core/src/ops.rs) therefore uses
+
+$$\zeta_1=\zeta_0+D(Hz-z)=\omega_0+DHz.$$
+
+All three coordinates in a joint step use the same input metric. Every closed loop retains its period because the correction is exact. Comparing the two harmonic vectors in this metric tests the preserved component directly. Rebuilding the stars from the edited triangles changes the notion of orthogonality. On the coarse Penrose mesh with depth smoothing at t = 0.05, the fixed-metric norm stays at 7.043335766521. Recomputing with the edited metric gives 6.956735144226. Both classifications are impossible.
+
+## Heat and distance
+
+Set the source vertex to one and the others to zero. Apply $H$ and take the three components of the face gradient. Normalize each nonzero gradient to obtain $g$. The identity $G^TAG=K$ lets the Poisson step use the same stiffness matrix to solve $Kd=-G^TAg$. Shift the resulting potential so the source is zero and clamp negative estimates to zero. This is a heat-method approximation. Refinement, triangle quality and the time step affect accuracy.
+
+The largest entrywise difference between the independently assembled FEM and DEC matrices was 2.67e−15 or less on the presets and the cut example in the Linux run. To print per-mesh results, run
+
+```sh
+cargo test --locked -p mescher --test geometry fem_equals_dec_entry_by_entry -- --nocapture
+```
+
+## Visibility and limits
+
+The [depth graph](core/src/dag.rs) is separate from mesh adjacency. A sweep over x intervals filters triangle pairs. Polygon clipping finds positive-area intersections in the image. The difference of affine depths reaches its extrema at vertices of the clipped polygon, so sampling those vertices detects order reversals. A topological sort then gives the painter's order. Indistinguishable depths get no constraint.
+
+The presets retain local depth origins for visibility and recompute overlaps after smoothing. The Penrose preset compares the nearest periodic copies. Imported cut meshes keep their original partial order through smoothing because independently cut pieces can have unrelated depth origins. Large deformations may need new ordering constraints. Subdivision restricts existing relations to overlapping children. Coincident sheets, near-degenerate projections and extreme scales can require manual input cleanup. The screen sweep is quadratic in the worst case.
+
+The [renderer](core/src/render.rs) uses a fixed orthographic camera, flat local normals, directional diffuse and specular lighting, and a cool fill. It does not model cast shadows, transparency, inverse rendering or a moving camera.

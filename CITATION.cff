@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "Please cite the original paper when using this implementation."
+title: "Meschers in Rust"
+authors:
+  - name: ReuHomi
+repository-code: "https://github.com/ReuHomi/meschers"
+version: 0.1.0
+preferred-citation:
+  type: article
+  title: "Meschers: Geometry Processing of Impossible Objects"
+  authors:
+    - {family-names: Dodik, given-names: Ana}
+    - {family-names: Yu, given-names: Isabella}
+    - {family-names: Chandra, given-names: Kartik}
+    - {family-names: Ragan-Kelley, given-names: Jonathan}
+    - {family-names: Tenenbaum, given-names: Joshua}
+    - {family-names: Sitzmann, given-names: Vincent}
+    - {family-names: Solomon, given-names: Justin}
+  journal: "ACM Transactions on Graphics"
+  volume: 44
+  issue: 4
+  year: 2025
+  doi: 10.1145/3731422

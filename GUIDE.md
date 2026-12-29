@@ -1,6 +1,6 @@
 # User guide
 
-[Overview](README.md) · [Mathematics](RESEARCH.md) · [Paper](docs/Meschers.pdf)
+[Overview](README.md) · [Mathematics](RESEARCH.md) · [Paper](https://anadodik.github.io/publication/meschers/Meschers.pdf)
 
 Build with `cargo build --workspace --locked --release`. The examples below use the executable in `target/release`. Each command runs locally and replaces its output file. Choose an existing output directory.
 

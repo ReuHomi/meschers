@@ -1,5 +1,7 @@
 # Meschers
 
+> **Unofficial implementation.** This project is not affiliated with or endorsed by the authors of the [original paper](https://doi.org/10.1145/3731422). See [Credits](#credits).
+
 **How far can you walk uphill before you arrive back at the same point?** Follow the three beams of the Penrose triangle. One circuit takes you back to the same vertex, yet the signed depth changes add up to $5\sqrt{3}$.
 
 [Project goals](PROJECT.md) · [Quick start](#quick-start) · [User guide](GUIDE.md) · [How it works](#how-it-works) · [Research notes](RESEARCH.md) · [Original paper](https://doi.org/10.1145/3731422)
@@ -10,7 +12,7 @@
 
 All three views come from [one mesh](penrose.json). The first uses 120 triangles. The other two views use 7,680 triangles after three rounds of midpoint subdivision. In the middle, warm colors mark higher temperatures. On the right, they mark points farther from the same source.
 
-This is an independent, pure Rust implementation of the geometry processing in [*Meschers: Geometry Processing of Impossible Objects*](https://anadodik.github.io/publication/meschers/) by Ana Dodik et al. (SIGGRAPH 2025). The library and CLI run on a headless CPU. The implementation covers the forward geometry and rendering pipeline and excludes inverse rendering and neural optimization.
+This is an unofficial, independent, pure Rust implementation of the geometry processing in [*Meschers: Geometry Processing of Impossible Objects*](https://anadodik.github.io/publication/meschers/) by Ana Dodik et al. (SIGGRAPH 2025). The library and CLI run on a headless CPU. The implementation covers the forward geometry and rendering pipeline and excludes inverse rendering and neural optimization.
 
 **Version 0.2** adds [two ways to export 3D geometry](#take-the-triangle-into-3d), editable crossings and smooth shading. Use [the project guide](PROJECT.md) to choose a workflow for illustration, research, teaching or integration.
 
@@ -128,3 +130,15 @@ cargo run --release --locked -p mescher --example study -- target/study
 ```
 
 The [gallery program](core/examples/gallery.rs) generates the original nine PNGs. The [comparison study](core/examples/study.rs) generates five more images and both OBJ files. The [guide](GUIDE.md) covers SVG, JSON, OBJ seams and scalar export. See [attribution](ATTRIBUTION.md) for the paper, its license and dependency notes.
+
+## Credits
+
+The mescher representation and the methods implemented here come from this paper:
+
+> Ana Dodik, Isabella Yu, Kartik Chandra, Jonathan Ragan-Kelley, Joshua Tenenbaum, Vincent Sitzmann and Justin Solomon. 2025. *Meschers: Geometry Processing of Impossible Objects*. ACM Transactions on Graphics 44(4), Article 70 (SIGGRAPH 2025). [DOI](https://doi.org/10.1145/3731422) · [Project page](https://anadodik.github.io/publication/meschers/) · [PDF](https://anadodik.github.io/publication/meschers/Meschers.pdf) · [arXiv](https://arxiv.org/abs/2605.14960)
+
+Thank you to the authors for the idea and for a paper clear enough to build from. If you use this code in research, please cite their paper. [CITATION.cff](CITATION.cff) has the metadata. Any mistakes in this implementation are mine.
+
+## License
+
+Copyright 2026 ReuHomi. The code, documentation and generated images in this repository are licensed under the [Apache License 2.0](LICENSE). The paper is a separate work under its own license. Dependencies keep their own licenses, as described in [ATTRIBUTION.md](ATTRIBUTION.md).

@@ -1,6 +1,6 @@
 # Research notes
 
-[Overview](README.md) · [User guide](GUIDE.md) · [Dodik et al., 2025](docs/Meschers.pdf)
+[Overview](README.md) · [User guide](GUIDE.md) · [Dodik et al., 2025](https://anadodik.github.io/publication/meschers/Meschers.pdf)
 
 ## The two controls
 

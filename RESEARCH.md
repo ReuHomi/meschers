@@ -26,7 +26,7 @@ $$q=(p_b-p_a)\times(p_c-p_a),\qquad A_f=\|q\|/2,\qquad n_f=q/\|q\|.$$
 
 The basis gradient at a is $n_f\times(p_c-p_b)/(2A_f)$. Cyclic permutations give the other two columns. The barycentric mass $M$ accumulates one third of each incident area. The diagonal edge star $W$ accumulates half the cotangent opposite each edge. The face star contains inverse areas.
 
-The [sparse operators](core/src/dec.rs) use f64 and Rust LDLᵀ factorization. With $K=D^TWD$, the zero-form Laplacian is $M^{-1}K$. The full one-form action is $W^{-1} B^T A^{-1} B + D M^{-1}D^T W$. For closed inputs its curl term vanishes. For a nonzero curl and a singular edge star the implementation reports an error. Right triangles can have zero cotangent weights.
+The [sparse operators](core/src/dec.rs) use f64 and the sparse Cholesky factorization from [faer](https://crates.io/crates/faer). With $K=D^TWD$, the zero-form Laplacian is $M^{-1}K$. The full one-form action is $W^{-1} B^T A^{-1} B + D M^{-1}D^T W$. For closed inputs its curl term vanishes. For a nonzero curl and a singular edge star the implementation reports an error. Right triangles can have zero cotangent weights.
 
 ## Hodge decomposition and smoothing
 

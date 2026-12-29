@@ -9,10 +9,10 @@ publish.workspace = true
 description = "Intrinsic geometry and CPU rendering of impossible objects"
 
 [dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
 glam = { version = "0.30", features = ["serde"] }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 sprs = { version = "0.11", default-features = false }
-sprs-ldl = "0.10"
 thiserror = "2"

@@ -51,7 +51,7 @@ Both surfaces have genus one. A hole gives a loop somewhere to go. Whether the d
 | `penrose` | 60 / 180 / 120 | 6.66e−16 | 7.04334 | Impossible |
 | [Cut ramp after welding](examples/cut.obj) | 8 / 16 / 8 | 2.22e−16 | 3.53162 | Impossible |
 
-These are measurements from the Linux build with a classification threshold of 1e−9. See [the cut experiment](GUIDE.md#join-a-cut) to change the result by opening a seam.
+These are measurements from the Linux build with a classification threshold of 1e−9. Norms near 1e−14 are rounding error and vary with the platform and solver. See [the cut experiment](GUIDE.md#join-a-cut) to change the result by opening a seam.
 
 ## Take the triangle into 3D
 

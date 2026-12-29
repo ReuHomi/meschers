@@ -1,6 +1,7 @@
 use crate::{DVec3, Mescher, Result, invalid};
+use faer::linalg::solvers::Solve;
+use faer::sparse::{SparseColMat, Triplet};
 use sprs::{CsMat, TriMat};
-use sprs_ldl::Ldl;
 
 pub type Matrix = CsMat<f64>;
 
@@ -72,26 +73,33 @@ fn gauges(incidence: &Matrix) -> Vec<bool> {
 }
 
 fn solve(a: &Matrix, mut b: Vec<f64>, pins: &[bool]) -> Result<Vec<f64>> {
-    let mut system = TriMat::new(a.shape());
+    let n = b.len();
+    let mut system = Vec::with_capacity(a.nnz());
     for (&v, (i, j)) in a.iter() {
         if !pins[i] && !pins[j] {
-            system.add_triplet(i, j, v)
+            system.push(Triplet::new(i, j, v))
         }
     }
     for (i, &pin) in pins.iter().enumerate() {
         if pin {
-            system.add_triplet(i, i, 1.);
+            system.push(Triplet::new(i, i, 1.));
             b[i] = 0.;
         }
     }
-    let system = system.to_csc();
-    if system.data().iter().chain(&b).any(|v| !v.is_finite()) {
+    if system
+        .iter()
+        .map(|t| &t.val)
+        .chain(&b)
+        .any(|v| !v.is_finite())
+    {
         return Err(invalid("non-finite linear system"));
     }
-    let factor = Ldl::new()
-        .numeric(system.view())
+    let factor = SparseColMat::<usize, f64>::try_new_from_triplets(n, n, &system)
+        .map_err(|_| invalid("invalid sparse system"))?
+        .sp_cholesky(faer::Side::Lower)
         .map_err(|_| invalid("singular sparse system"))?;
-    let x: Vec<f64> = factor.solve(&b);
+    let x = factor.solve(faer::Col::from_fn(n, |i| b[i]));
+    let x: Vec<f64> = x.iter().copied().collect();
     if x.iter().any(|v| !v.is_finite()) {
         return Err(invalid("non-finite solution"));
     }

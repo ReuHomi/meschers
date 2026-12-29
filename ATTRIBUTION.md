@@ -10,8 +10,4 @@ This repository is an unofficial, independent implementation. It is not affiliat
 
 ## Dependencies
 
-Third-party dependencies retain their own licenses. The [Cargo lockfile](Cargo.lock) lists their versions. One of them has copyleft terms.
-
-The sparse solver [sprs-ldl](https://crates.io/crates/sprs-ldl) is licensed under [LGPL-2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). It is adapted from LDL, Copyright (c) 2005 by Timothy A. Davis. All Rights Reserved. Used by permission. The original LDL is available as part of [SuiteSparse](https://github.com/DrTimothyAldenDavis/SuiteSparse).
-
-Compiled binaries contain this library. Anyone distributing them must follow section 6 of the LGPL, which includes supplying the license text and the materials needed to relink with a modified copy of the library.
+Third-party dependencies retain their own licenses. The [Cargo lockfile](Cargo.lock) lists their versions. The sparse solver is [faer](https://crates.io/crates/faer), licensed under MIT. Include the dependencies' license notices when distributing compiled binaries.

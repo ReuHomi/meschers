@@ -54,5 +54,27 @@ fn round_trip_every_command() {
         &png,
     ]);
     assert!(fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+    let report: serde_json::Value =
+        serde_json::from_str(&cli(&["inspect", "penrose", "--json", "--witness"])).unwrap();
+    assert_eq!(report["status"], "impossible");
+    assert!(report["witness"]["period"].as_f64().unwrap().abs() > 8.);
+    let obj = path("model.obj");
+    for mode in ["cut", "bent"] {
+        cli(&["embed", "penrose", "--mode", mode, "-o", &obj]);
+        assert!(cli(&["inspect", &obj]).contains("status=possible"));
+    }
+    cli(&[
+        "project",
+        "../examples/cut.obj",
+        "--geometry-only",
+        "--no-auto-weld",
+        "-o",
+        &base,
+    ]);
+    assert!(cli(&["inspect", &base]).contains("status=possible"));
+    cli(&[
+        "layer", "weave", "--back", "40-59", "--front", "0-19", "-o", &base,
+    ]);
+    cli(&["render", &base, "--smooth", "--size", "64", "-o", &png]);
     fs::remove_dir_all(dir).unwrap();
 }

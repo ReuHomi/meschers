@@ -42,7 +42,7 @@ All three coordinates in a joint step use the same input metric. Every closed lo
 
 Set the source vertex to one and the others to zero. Apply $H$ and take the three components of the face gradient. Normalize each nonzero gradient to obtain $g$. The identity $G^TAG=K$ lets the Poisson step use the same stiffness matrix to solve $Kd=-G^TAg$. Shift the resulting potential so the source is zero and clamp negative estimates to zero. This is a heat-method approximation. Refinement, triangle quality and the time step affect accuracy.
 
-The largest entrywise difference between the independently assembled FEM and DEC matrices was 2.67e−15 or less on the presets and the cut example in the Linux run. To print per-mesh results, run
+The largest entrywise difference between the independently assembled FEM and DEC matrices was 2.67e−15 or less on the torus, Penrose triangle and cut example in the Linux run. To print per-mesh results, run
 
 ```sh
 cargo test --locked -p mescher --test geometry fem_equals_dec_entry_by_entry -- --nocapture
@@ -52,6 +52,38 @@ cargo test --locked -p mescher --test geometry fem_equals_dec_entry_by_entry -- 
 
 The [depth graph](core/src/dag.rs) is separate from mesh adjacency. A sweep over x intervals filters triangle pairs. Polygon clipping finds positive-area intersections in the image. The difference of affine depths reaches its extrema at vertices of the clipped polygon, so sampling those vertices detects order reversals. A topological sort then gives the painter's order. Indistinguishable depths get no constraint.
 
-The presets retain local depth origins for visibility and recompute overlaps after smoothing. The Penrose preset compares the nearest periodic copies. Imported cut meshes keep their original partial order through smoothing because independently cut pieces can have unrelated depth origins. Large deformations may need new ordering constraints. Subdivision restricts existing relations to overlapping children. Coincident sheets, near-degenerate projections and extreme scales can require manual input cleanup. The screen sweep is quadratic in the worst case.
+The torus and Penrose presets retain local depth origins for visibility and recompute overlaps after smoothing. The Penrose preset compares the nearest periodic copies. Imported cut meshes keep their original partial order through smoothing because independently cut pieces can have unrelated depth origins. Large deformations may need new ordering constraints. Subdivision restricts existing relations to overlapping children. Coincident sheets, near-degenerate projections and extreme scales can require manual input cleanup. The screen sweep is quadratic in the worst case.
 
-The [renderer](core/src/render.rs) uses a fixed orthographic camera, flat local normals, directional diffuse and specular lighting, and a cool fill. It does not model cast shadows, transparency, inverse rendering or a moving camera.
+The [renderer](core/src/render.rs) uses a fixed orthographic camera, flat or interpolated local normals, directional diffuse and specular lighting, and a cool fill. It does not model cast shadows, transparency, inverse rendering or a moving camera.
+
+## A witness for the depth contradiction
+
+The [loop finder](core/src/embed.rs) integrates the signed differences along a breadth-first spanning forest. For an edge from a to b outside that forest, the tree path to a, the edge itself and the reverse tree path from b form a cycle. Cancel the shared prefix of the tree paths. The signed sum is the potential at a plus the edge change minus the potential at b. In exact arithmetic, vanishing on all these fundamental cycles is equivalent to global integrability. The CLI returns the first witness beyond tolerance. It does not optimize length or enumerate a homology basis.
+
+On the original Penrose preset the walk is
+
+```text
+0 → 4 → 8 → 12 → 16 → 23 → 28 → 32 → 36 → 40 → 48 → 52 → 56 → 0
+```
+
+Its period is 8.660254037844389. The tests independently sum the directed edges and verify the magnitude after refinement and smoothing.
+
+## Recovering conventional meshes
+
+Section 4.6 describes two constructions. The [cut implementation](core/src/embed.rs) propagates face depth origins by breadth-first traversal across uncut edges. The shared endpoint gives the translation needed to align the two local charts. Each connected fan of corners around an original vertex gets one output vertex. A separating cut can introduce independent components, each with its own arbitrary depth origin.
+
+Automatic seam selection extends the user-specified construction in the paper. Retain the traversal forest and split inconsistent adjacencies when the depth mismatch exceeds 1e−9 input units. This heuristic is order dependent and has no minimum-length guarantee. The explicit option rejects a cut that leaves unresolved periods. The bent construction instead uses the potential from the original weighted decomposition and keeps all face indices.
+
+| Penrose experiment | Vertices | Edges | Faces | Harmonic norm on OBJ reimport |
+| --- | ---: | ---: | ---: | ---: |
+| Original JSON | 60 | 180 | 120 | 7.04334 |
+| Explicit four-edge cut | 64 | 184 | 120 | 1.65e−14 |
+| Bent | 60 | 180 | 120 | 2.74e−15 |
+
+Both exported meshes admit a depth potential. The cut preserves local edge vectors. The bent mesh changes each signed depth by the negative harmonic component. The [study](core/examples/study.rs) rotates both conventional exports about y by −0.19 radians and then about x by 0.21 radians, fitting each view separately.
+
+## Visibility and shading controls
+
+The weave is an original test case for the distinction in Section 3.4. It has four disconnected strips with individually exact depth fields. Whole-strip ordering would give a cycle. The strips are subdivided at the crossings, so the face constraints admit a topological sort. Reversing one crossing changes the image with exactly the same metric. The global depth test does not ask whether a single 3D arrangement would also realize those visibility overrides.
+
+Section 4.1 and Figure 9 motivate the smooth shading option. Accumulate oriented face cross products at incident vertices, normalize the sums, interpolate in screen barycentric coordinates and renormalize per sample. A vanishing sum falls back to the face normal. The shader preserves silhouette and connectivity. It can soften intentional creases, so flat shading remains the default.

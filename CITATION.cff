@@ -4,7 +4,7 @@ title: "Meschers in Rust"
 authors:
   - name: ReuHomi
 repository-code: "https://github.com/ReuHomi/meschers"
-version: 0.1.0
+version: 0.2.0
 preferred-citation:
   type: article
   title: "Meschers: Geometry Processing of Impossible Objects"

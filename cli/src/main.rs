@@ -11,7 +11,7 @@ use std::{fs, io::Write, path::PathBuf, process::ExitCode};
 #[command(
     version,
     about = "Process impossible objects on the CPU",
-    after_help = "INPUT is penrose, torus, a triangle OBJ, or mescher JSON. Vertex indices start at zero."
+    after_help = "INPUT is penrose, torus, weave, a triangle OBJ, or mescher JSON. Vertex indices start at zero."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -19,17 +19,51 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Recover conventional 3D geometry as a triangle OBJ.
+    Embed {
+        input: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        #[arg(long, value_enum)]
+        mode: Mode,
+        /// Comma-separated interior edges such as 8-9,9-10,10-11,11-8.
+        #[arg(long)]
+        seam: Option<String>,
+    },
+    /// Set the stacking order of two overlapping face groups.
+    Layer {
+        input: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Comma-separated face IDs or inclusive ranges.
+        #[arg(long)]
+        back: String,
+        #[arg(long)]
+        front: String,
+    },
     /// Measure closedness and test global integrability.
     Inspect {
         input: String,
         #[arg(long, default_value_t = 1e-9)]
         epsilon: f64,
+        /// Include a directed cycle whose integrated depth exceeds epsilon.
+        #[arg(long)]
+        witness: bool,
+        /// Emit a machine-readable report.
+        #[arg(long)]
+        json: bool,
     },
     /// Import a cut OBJ or preset and save a closed depth form.
     Project {
         input: String,
         #[arg(short, long)]
         output: PathBuf,
+        /// Skip projected overlap tests and leave the depth graph empty (OBJ).
+        #[arg(long)]
+        geometry_only: bool,
+        /// Only merge vertices identified by explicit welds (OBJ).
+        #[arg(long)]
+        no_auto_weld: bool,
     },
     /// Apply implicit smoothing to selected coordinates.
     Smooth {
@@ -74,6 +108,9 @@ enum Command {
         light: DVec3,
         #[arg(long)]
         wire: bool,
+        /// Interpolate area-weighted vertex normals before lighting.
+        #[arg(long)]
+        smooth: bool,
         #[arg(long, value_enum)]
         field: Option<Field>,
         #[arg(long, default_value_t = 0)]
@@ -83,6 +120,11 @@ enum Command {
     },
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum Mode {
+    Cut,
+    Bent,
+}
 #[derive(Clone, Copy, ValueEnum)]
 enum Field {
     Heat,
@@ -108,6 +150,7 @@ fn load(input: &str) -> ResultBox<Mescher> {
     Ok(match input {
         "penrose" => penrose()?,
         "torus" => torus()?,
+        "weave" => mescher::weave()?,
         path if path.to_ascii_lowercase().ends_with(".obj") => {
             from_obj(&fs::read_to_string(path)?)?
         }
@@ -117,12 +160,97 @@ fn load(input: &str) -> ResultBox<Mescher> {
 
 fn run() -> ResultBox<()> {
     match Cli::parse().command {
-        Command::Inspect { input, epsilon } => {
+        Command::Embed {
+            input,
+            mode,
+            output,
+            seam,
+        } => {
+            let m = load(&input)?;
+            let mesh = match mode {
+                Mode::Bent => {
+                    if seam.is_some() {
+                        return Err("--seam requires --mode cut".into());
+                    }
+                    m.bent()?
+                }
+                Mode::Cut => {
+                    let mut edges = vec![];
+                    if let Some(s) = seam {
+                        for edge in s.split(',') {
+                            let (a, b) = edge.split_once('-').ok_or("expected edge a-b")?;
+                            edges.push([a.parse()?, b.parse()?]);
+                        }
+                    }
+                    m.cut(&edges)?
+                }
+            };
+            fs::write(output, mesh.to_obj())?;
+            println!(
+                "vertices={} faces={} seams={}",
+                mesh.vertices.len(),
+                mesh.faces.len(),
+                mesh.seams.len()
+            );
+        }
+        Command::Layer {
+            input,
+            output,
+            back,
+            front,
+        } => {
+            let m = load(&input)?;
+            let group = |s: &str| -> ResultBox<Vec<usize>> {
+                let mut ids = vec![];
+                for item in s.split(',') {
+                    let (a, b) = item.split_once('-').unwrap_or((item, item));
+                    let (a, b) = (a.parse::<usize>()?, b.parse::<usize>()?);
+                    if a > b || b >= m.faces().len() {
+                        return Err("invalid face range".into());
+                    }
+                    ids.extend(a..=b);
+                }
+                Ok(ids)
+            };
+            let out = m.layer(&group(&back)?, &group(&front)?)?;
+            fs::write(output, out.to_json()?)?;
+        }
+        Command::Inspect {
+            input,
+            epsilon,
+            witness,
+            json,
+        } => {
             if !epsilon.is_finite() || epsilon <= 0. {
                 return Err("epsilon must be finite and positive".into());
             }
             let m = load(&input)?;
             let h = m.hodge()?;
+            let status = if h.possible(epsilon) {
+                "possible"
+            } else {
+                "impossible"
+            };
+            let cycle = if witness {
+                m.depth_loop(epsilon)?
+            } else {
+                None
+            };
+            if json {
+                let mut report = serde_json::json!({
+                    "vertices":m.xy().len(),"edges":m.edges().len(),"faces":m.faces().len(),
+                    "depth_arcs":m.dag().arcs().len(),"closedness_inf":m.residual(),
+                    "harmonic_l2":h.norm(),"epsilon":epsilon,"status":status
+                });
+                if witness {
+                    report["witness"] = serde_json::to_value(cycle)?
+                }
+                println!("{report}");
+                return Ok(());
+            }
+            if let Some(c) = cycle {
+                println!("loop={:?} period={:.12e}", c.vertices, c.period)
+            }
             println!(
                 "vertices={} edges={} faces={} depth_arcs={}",
                 m.xy().len(),
@@ -134,14 +262,29 @@ fn run() -> ResultBox<()> {
                 "closedness_inf={:.12e}\nharmonic_l2={:.12e}\nstatus={}",
                 m.residual(),
                 h.norm(),
-                if h.possible(epsilon) {
-                    "possible"
-                } else {
-                    "impossible"
-                }
+                status
             );
         }
-        Command::Project { input, output } => fs::write(output, load(&input)?.to_json()?)?,
+        Command::Project {
+            input,
+            output,
+            geometry_only,
+            no_auto_weld,
+        } => {
+            let m = if geometry_only || no_auto_weld {
+                if !input.to_ascii_lowercase().ends_with(".obj") {
+                    return Err("import options require an OBJ file".into());
+                }
+                mescher::ObjOptions {
+                    geometry_only,
+                    no_auto_weld,
+                }
+                .read(&fs::read_to_string(input)?)?
+            } else {
+                load(&input)?
+            };
+            fs::write(output, m.to_json()?)?
+        }
         Command::Smooth {
             input,
             output,
@@ -202,6 +345,7 @@ fn run() -> ResultBox<()> {
             size,
             light,
             wire,
+            smooth,
             field,
             source,
             time,
@@ -217,6 +361,11 @@ fn run() -> ResultBox<()> {
             } else {
                 None
             };
+            let shading = if smooth {
+                mescher::render::Shading::Smooth
+            } else {
+                mescher::render::Shading::Flat
+            };
             let view = View {
                 size,
                 light,
@@ -226,10 +375,10 @@ fn run() -> ResultBox<()> {
             match output.extension().and_then(|s| s.to_str()) {
                 Some("png") => {
                     let mut bytes = vec![];
-                    view.png(&m, &mut bytes)?;
+                    view.png_with_shading(&m, shading, &mut bytes)?;
                     fs::write(output, bytes)?
                 }
-                Some("svg") => fs::write(output, view.svg(&m)?)?,
+                Some("svg") => fs::write(output, view.svg_with_shading(&m, shading)?)?,
                 _ => return Err("expected a .png or .svg output path".into()),
             }
         }

@@ -36,6 +36,48 @@ struct File {
 }
 
 impl Mescher {
+    /// Build a mescher from oriented depth changes in any edge order.
+    /// Supply each undirected edge once. Reversing endpoints negates depth.
+    /// The constructor checks closedness without silently changing user data.
+    ///
+    /// ```
+    /// use mescher::{DVec2, Mescher};
+    /// let mesh = Mescher::from_depth_edges(
+    ///     vec![DVec2::ZERO, DVec2::X, DVec2::Y],
+    ///     vec![[0, 1, 2]],
+    ///     &[(2, 0, -3.), (1, 2, 2.), (0, 1, 1.)],
+    ///     vec![],
+    /// )?;
+    /// assert_eq!(mesh.local(0)[2].z, 3.);
+    /// # Ok::<(),mescher::Error>(())
+    /// ```
+    pub fn from_depth_edges(
+        xy: Vec<DVec2>,
+        faces: Vec<Face>,
+        changes: &[(usize, usize, f64)],
+        behind: Vec<[usize; 2]>,
+    ) -> Result<Self> {
+        let mut mesh = Self::topology(xy, faces)?;
+        let mut remaining: HashMap<_, _> = mesh
+            .edges
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, p)| (p, i))
+            .collect();
+        for &(a, b, dz) in changes {
+            let e = remaining
+                .remove(&[a.min(b), a.max(b)])
+                .ok_or_else(|| invalid("unknown or duplicate depth edge"))?;
+            mesh.zeta[e] = if a < b { dz } else { -dz };
+        }
+        if !remaining.is_empty() {
+            return Err(invalid("missing depth edges"));
+        }
+        mesh.dag = DepthDag::new(mesh.faces.len(), behind)?;
+        mesh.validate()?;
+        Ok(mesh)
+    }
     pub fn xy(&self) -> &[DVec2] {
         &self.xy
     }

@@ -171,3 +171,43 @@ fn overlap(a: [DVec2; 3], b: [DVec2; 3]) -> Vec<DVec2> {
     }
     poly
 }
+
+impl crate::Mescher {
+    /// Override visibility between two disjoint face groups only where their
+    /// projections overlap. Explicit ordering takes precedence over automatic
+    /// chart refresh on subsequent edits. The original remains unchanged.
+    pub fn layer(&self, back: &[usize], front: &[usize]) -> Result<Self> {
+        use std::collections::BTreeSet;
+        let back: BTreeSet<_> = back.iter().copied().collect();
+        let front: BTreeSet<_> = front.iter().copied().collect();
+        if back.is_empty()
+            || front.is_empty()
+            || !back.is_disjoint(&front)
+            || back.iter().chain(&front).any(|&i| i >= self.faces.len())
+        {
+            return Err(invalid(
+                "face groups must be nonempty, disjoint and in range",
+            ));
+        }
+        let mut arcs: BTreeSet<_> = self.dag.arcs().iter().copied().collect();
+        let triangle = |i: usize| self.faces[i].map(|v| self.xy[v]);
+        let mut intersects = false;
+        for &i in &back {
+            for &j in &front {
+                if !overlap(triangle(i), triangle(j)).is_empty() {
+                    intersects = true;
+                    arcs.remove(&[j, i]);
+                    arcs.insert([i, j]);
+                }
+            }
+        }
+        if !intersects {
+            return Err(invalid("face groups do not overlap"));
+        }
+        let dag = DepthDag::new(self.faces.len(), arcs.into_iter().collect())?;
+        let mut edited = self.clone();
+        edited.dag = dag;
+        edited.charts = None;
+        Ok(edited)
+    }
+}

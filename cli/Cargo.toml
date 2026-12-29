@@ -9,3 +9,4 @@ publish.workspace = true
 [dependencies]
 mescher = { path = "../core" }
 clap = { version = "4", features = ["derive"] }
+serde_json.workspace = true

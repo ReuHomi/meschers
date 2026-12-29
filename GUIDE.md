@@ -6,7 +6,7 @@ Build with `cargo build --workspace --locked --release`. The examples below use 
 
 ## Inputs and units
 
-Give any command a preset name (`torus` or `penrose`), a triangular OBJ path ending in `.obj`, or the path of a saved JSON mesh. The coordinate system has x rightward, y upward and positive z toward the viewer. Distances use the input length unit. Diffusion and smoothing times use its square. CLI vertex IDs start at zero.
+Give any command a preset name (`torus`, `penrose` or `weave`), a triangular OBJ path ending in `.obj`, or the path of a saved JSON mesh. The coordinate system has x rightward, y upward and positive z toward the viewer. Distances use the input length unit. Diffusion and smoothing times use its square. CLI vertex IDs start at zero.
 
 ```sh
 target/release/mescher-cli --help
@@ -69,3 +69,68 @@ The extension selects PNG or SVG. Use `--size` from 16 through 4096 for the squa
 | `charts` | Optional per-face depth origins and a repeat period for preset visibility updates |
 
 Edges are numbered on first encounter while scanning faces in file order and traversing each triangle as AB, BC, CA. Reordering the face array requires remapping edge values, chart entries and depth relations. Editing `behind` can change visibility independently of the integrability test. A cycle returns the blocked face IDs. If two faces exchange order inside an overlap, cut them along the intersection before importing again.
+
+## Find a depth contradiction
+
+```sh
+target/release/mescher-cli inspect penrose --witness --json
+target/release/mescher-cli inspect torus --witness --json
+```
+
+The first result contains a closed walk through vertex IDs and a signed period of about 8.660254. The torus returns a null witness. The witness tests individual loop sums against the requested absolute tolerance. The classifier tests the norm of all harmonic edge values. Near the tolerance, these two tests can disagree. The command exits successfully for either classification. Parse stdout as JSON and handle errors through the exit code and stderr.
+
+To process existing triangle meshes without changing the file, use the OBJ import switches.
+
+```sh
+target/release/mescher-cli project examples/cut.obj --no-auto-weld --geometry-only -o open.json
+target/release/mescher-cli inspect open.json --json
+```
+
+The open ramp has ten vertices and a global depth potential. Explicit weld comments still apply. Geometry-only import skips visibility inference, which is useful for numerical work on faces that cross in projection. The resulting empty graph leaves overlaps unresolved. Use ordinary import or supply ordering constraints for a controlled rendering.
+
+## Export a conventional mesh
+
+```sh
+target/release/mescher-cli embed penrose --mode cut -o automatic.obj
+target/release/mescher-cli embed penrose --mode cut --seam 8-9,9-10,10-11,11-8 -o section.obj
+target/release/mescher-cli embed penrose --mode bent -o bent.obj
+target/release/mescher-cli inspect section.obj --json --witness
+```
+
+Use **cut** when each local triangle must keep its shape. The optional seam is a list of interior edges, each given by two zero-based source vertex IDs. The four-edge example opens a cross section on the bottom beam of the original Penrose preset. After subdivision, select the new edges along the section. The automatic option chooses a consistent set of cuts and can split more edges than necessary. A supplied seam must remove all nonzero periods.
+
+Use **bent** when you need the same connectivity and projected vertices. It drops the harmonic term. Lengths, areas, normals and shortest paths can change. The output can self-intersect. Both exports write one-based OBJ indices, preserve face order and include a no-weld comment for this importer. No materials, visibility graph or original chart origins travel with OBJ. Keep the JSON for future edits.
+
+## Change one crossing
+
+```sh
+target/release/mescher-cli render weave -o before.png
+target/release/mescher-cli layer weave --back 40-59 --front 0-19 -o edited.json
+target/release/mescher-cli render edited.json -o after.png
+```
+
+Groups are comma-separated zero-based face IDs or inclusive ranges. The bottom and top ribbons are 0–19 and 20–39. The left and right ribbons are 40–59 and 60–79. The example moves the bottom ribbon above the left one. Only positive-area overlaps between the selected groups receive new constraints. The command rejects cycles, overlapping group membership and selections with no projected intersection. An explicit edit disables automatic chart-based visibility refresh. Check the order again after large deformations.
+
+## Compare shading
+
+```sh
+target/release/mescher-cli render rounded.json --smooth -o polished.png
+```
+
+Use the rounded mesh from the [README](README.md#round-the-corners). The render flag interpolates vertex normals without moving vertices. The separate geometry command named `smooth` changes coordinates or depth. SVG samples lighting at triangle centroids, so use a refined mesh for a finer result.
+
+## Embed the library
+
+From a neighboring Cargo project use `cargo add --path ../meschers/core`. The library is used directly from source. It has no CLI or display dependency.
+
+```rust
+use mescher::{Mescher, Result, render::{Shading, View}};
+
+fn preview(mesh: &Mescher) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    View::default().png_with_shading(mesh, Shading::Smooth, &mut bytes)?;
+    Ok(bytes)
+}
+```
+
+Choose `Mescher::from_triangles` for indexed 3D vertices in camera coordinates with inferred visibility. Choose `Mescher::from_depth_edges` for already closed signed depth changes in arbitrary order. Each edge is supplied once as (from, to, change). For noisy local measurements, use `Mescher::project` with one depth triple per face. It performs the unit-weight repair. Run `cargo doc -p mescher --no-deps` for API details.

@@ -5,10 +5,30 @@ use std::{fmt::Write as _, io::Write};
 pub const KEY: DVec3 = DVec3::new(-0.72, 0.78, 0.55);
 const PAPER: [u8; 3] = [16, 20, 37];
 
+/// Light a constant face normal or interpolate the three vertex normals.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Shading {
+    #[default]
+    Flat,
+    Smooth,
+}
+
+fn shade(n: DVec3, light: DVec3) -> (DVec3, f64) {
+    let diffuse = n.dot(light).max(0.);
+    let spec = n
+        .dot((light + DVec3::Z).normalize_or_zero())
+        .max(0.)
+        .powi(35);
+    let ambient = DVec3::new(41., 43., 107.) + DVec3::new(19., 22., 19.) * (n.y + 1.);
+    let fill = DVec3::new(0., 40., 52.) * n.x.max(0.);
+    let base = ambient + fill + DVec3::new(180., 141., 79.) * diffuse + DVec3::splat(48. * spec);
+    (base, 0.78 + 0.22 * diffuse)
+}
+
 pub struct View<'a> {
     pub size: u32,
     pub light: DVec3,
-    /// Normalized vertex values in [0,1].
+    /// Normalized vertex values in `[0, 1]`.
     pub field: Option<&'a [f64]>,
     pub wire: bool,
 }
@@ -54,22 +74,31 @@ fn palette(x: f64) -> DVec3 {
 
 struct Triangle {
     p: [DVec2; 3],
-    base: DVec3,
+    flat: (DVec3, f64),
+    normals: Option<[DVec3; 3]>,
+    light: DVec3,
     scalar: Option<DVec3>,
-    brightness: f64,
 }
 impl Triangle {
     fn color(&self, w: DVec3) -> [u8; 3] {
+        let (base, brightness) = self
+            .normals
+            .and_then(|[a, b, c]| {
+                (a * w.x + b * w.y + c * w.z)
+                    .try_normalize()
+                    .map(|n| shade(n, self.light))
+            })
+            .unwrap_or(self.flat);
         let c = match self.scalar {
-            Some(s) => palette(s.dot(w)) * self.brightness,
-            None => self.base,
+            Some(s) => palette(s.dot(w)) * brightness,
+            None => base,
         };
         c.to_array().map(|v| v.round() as u8)
     }
 }
 
 impl View<'_> {
-    fn prepare(&self, m: &Mescher, width: f64) -> Result<Vec<Triangle>> {
+    fn prepare(&self, m: &Mescher, width: f64, shading: Shading) -> Result<Vec<Triangle>> {
         if !(16..=4096).contains(&self.size) {
             return Err(invalid("size must be in 16..=4096"));
         }
@@ -89,7 +118,29 @@ impl View<'_> {
         let screen = |p: DVec2| {
             (p - (lo + hi) * 0.5) * DVec2::new(scale, -scale) + DVec2::splat(width * 0.5)
         };
-        let normals = m.operators().normals;
+        // Only local geometry is needed here. Avoid assembling sparse matrices
+        // on the render path. The raw cross product gives twice the face area.
+        let mut sums = (shading == Shading::Smooth).then(|| vec![DVec3::ZERO; m.xy.len()]);
+        let normals: Vec<_> = m
+            .faces
+            .iter()
+            .enumerate()
+            .map(|(i, face)| {
+                let [a, b, c] = m.local(i);
+                let cross = (b - a).cross(c - a);
+                if let Some(vertices) = &mut sums {
+                    for &v in face {
+                        vertices[v] += cross
+                    }
+                }
+                cross / cross.length()
+            })
+            .collect();
+        if let Some(vertices) = &mut sums {
+            for n in vertices {
+                *n = n.normalize_or_zero()
+            }
+        }
         let order = m.dag.sort_by(|i| normals[i].z > 0.)?;
         let mut triangles = vec![];
         for i in order {
@@ -97,21 +148,15 @@ impl View<'_> {
             if n.z.abs() < 1e-14 {
                 continue;
             }
-            let diffuse = n.dot(light).max(0.);
-            let spec = n
-                .dot((light + DVec3::Z).normalize_or_zero())
-                .max(0.)
-                .powi(35);
-            let ambient = DVec3::new(41., 43., 107.) + DVec3::new(19., 22., 19.) * (n.y + 1.);
-            let fill = DVec3::new(0., 40., 52.) * n.x.max(0.);
-            let base =
-                ambient + fill + DVec3::new(180., 141., 79.) * diffuse + DVec3::splat(48. * spec);
             let f = m.faces[i];
             triangles.push(Triangle {
                 p: f.map(|v| screen(m.xy[v])),
-                base,
+                flat: shade(n, light),
+                light,
+                normals: sums
+                    .as_ref()
+                    .map(|s| f.map(|v| if s[v] == DVec3::ZERO { n } else { s[v] })),
                 scalar: self.field.map(|s| f.map(|v| s[v]).into()),
-                brightness: 0.78 + 0.22 * diffuse,
             });
         }
         Ok(triangles)
@@ -119,8 +164,11 @@ impl View<'_> {
 
     /// Rasterize with four coverage samples per output pixel.
     pub fn png(&self, m: &Mescher, out: impl Write) -> Result<()> {
+        self.png_with_shading(m, Shading::Flat, out)
+    }
+    pub fn png_with_shading(&self, m: &Mescher, shading: Shading, out: impl Write) -> Result<()> {
         let width = self.size as usize * 2;
-        let triangles = self.prepare(m, width as f64)?;
+        let triangles = self.prepare(m, width as f64, shading)?;
         let mut pixels = vec![PAPER; width * width];
         for tri in triangles {
             let [a, b, c] = tri.p;
@@ -173,11 +221,14 @@ impl View<'_> {
 
     /// Vector export uses one scalar sample per triangle at its centroid.
     pub fn svg(&self, m: &Mescher) -> Result<String> {
+        self.svg_with_shading(m, Shading::Flat)
+    }
+    pub fn svg_with_shading(&self, m: &Mescher, shading: Shading) -> Result<String> {
         let n = self.size;
         let mut s = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}"><rect width="100%" height="100%" fill="#101425"/>"##
         );
-        for tri in self.prepare(m, n as f64)? {
+        for tri in self.prepare(m, n as f64, shading)? {
             let [r, g, b] = tri.color(DVec3::splat(1. / 3.));
             let color = format!("#{r:02x}{g:02x}{b:02x}");
             let (stroke, width) = if self.wire {

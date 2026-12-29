@@ -156,84 +156,161 @@ fn seams(vertices: &[DVec3], faces: &[Face]) -> Vec<[usize; 2]> {
 /// Import oriented OBJ triangles. Comments of the form "# weld 1 7"
 /// enumerate seam pairs explicitly. "# no-weld" disables automatic matching.
 pub fn from_obj(input: &str) -> Result<Mescher> {
-    let mut vertices = vec![];
-    let mut faces = vec![];
-    let mut weld = vec![];
-    let mut automatic = true;
-    for (line, s) in input.lines().enumerate() {
-        let err = || {
-            Error::Invalid(format!(
-                "invalid OBJ vertex, weld or triangular face on line {}",
-                line + 1
-            ))
-        };
-        let mut words = s.split_whitespace();
-        match words.next() {
-            Some("v") => {
-                let mut number = || {
-                    words
-                        .next()
-                        .and_then(|w| w.parse::<f64>().ok())
-                        .ok_or_else(err)
-                };
-                let point = DVec3::new(number()?, number()?, number()?);
-                if !point.is_finite() {
-                    return Err(err());
+    ObjOptions::default().read(input)
+}
+
+/// Controls whether to infer seam pairs and test projected overlaps on import.
+/// Explicit weld comments are always honored.
+#[derive(Default, Clone, Copy)]
+pub struct ObjOptions {
+    pub no_auto_weld: bool,
+    pub geometry_only: bool,
+}
+impl ObjOptions {
+    pub fn read(self, input: &str) -> Result<Mescher> {
+        let mut vertices = vec![];
+        let mut faces = vec![];
+        let mut weld = vec![];
+        let mut automatic = !self.no_auto_weld;
+        for (line, s) in input.lines().enumerate() {
+            let err = || {
+                Error::Invalid(format!(
+                    "invalid OBJ vertex, weld or triangular face on line {}",
+                    line + 1
+                ))
+            };
+            let mut words = s.split_whitespace();
+            match words.next() {
+                Some("v") => {
+                    let mut number = || {
+                        words
+                            .next()
+                            .and_then(|w| w.parse::<f64>().ok())
+                            .ok_or_else(err)
+                    };
+                    let point = DVec3::new(number()?, number()?, number()?);
+                    if !point.is_finite() {
+                        return Err(err());
+                    }
+                    vertices.push(point);
                 }
-                vertices.push(point);
-            }
-            Some("f") => {
-                let mut next = || {
-                    words
-                        .next()
-                        .and_then(|s| index(s, vertices.len()))
-                        .ok_or_else(err)
-                };
-                faces.push([next()?, next()?, next()?]);
-                if words.next().is_some_and(|w| !w.starts_with('#')) {
-                    return Err(err());
-                }
-            }
-            Some("#") => match words.next() {
-                Some("weld") => {
-                    automatic = false;
+                Some("f") => {
                     let mut next = || {
                         words
                             .next()
                             .and_then(|s| index(s, vertices.len()))
                             .ok_or_else(err)
                     };
-                    weld.push([next()?, next()?]);
+                    faces.push([next()?, next()?, next()?]);
+                    if words.next().is_some_and(|w| !w.starts_with('#')) {
+                        return Err(err());
+                    }
                 }
-                Some("no-weld") => automatic = false,
+                Some("#") => match words.next() {
+                    Some("weld") => {
+                        automatic = false;
+                        let mut next = || {
+                            words
+                                .next()
+                                .and_then(|s| index(s, vertices.len()))
+                                .ok_or_else(err)
+                        };
+                        weld.push([next()?, next()?]);
+                    }
+                    Some("no-weld") => automatic = false,
+                    _ => {}
+                },
                 _ => {}
-            },
-            _ => {}
+            }
+        }
+        if automatic {
+            weld = seams(&vertices, &faces)
+        }
+        let mut parent: Vec<_> = (0..vertices.len()).collect();
+        for [a, b] in weld {
+            if key(vertices[a]) != key(vertices[b]) {
+                return Err(invalid("seam endpoints must agree in screen space"));
+            }
+            let (i, j) = (root(&mut parent, a), root(&mut parent, b));
+            parent[i.max(j)] = i.min(j);
+        }
+        let triangles: Vec<_> = faces.iter().map(|f| f.map(|v| vertices[v])).collect();
+        let mut ids = HashMap::new();
+        let mut xy = vec![];
+        for (i, p) in vertices.iter().enumerate() {
+            let r = root(&mut parent, i);
+            if r == i {
+                ids.insert(i, xy.len());
+                xy.push(p.truncate())
+            }
+        }
+        for f in &mut faces {
+            *f = f.map(|v| ids[&root(&mut parent, v)])
+        }
+        if self.geometry_only {
+            let dag = DepthDag::new(faces.len(), vec![])?;
+            let depths: Vec<_> = triangles.iter().map(|t| t.map(|p| p.z)).collect();
+            Mescher::project(xy, faces, &depths, dag)
+        } else {
+            assemble(xy, faces, triangles, None, false)
         }
     }
-    if automatic {
-        weld = seams(&vertices, &faces)
-    }
-    let mut parent: Vec<_> = (0..vertices.len()).collect();
-    for [a, b] in weld {
-        if key(vertices[a]) != key(vertices[b]) {
-            return Err(invalid("seam endpoints must agree in screen space"));
-        }
-        let (i, j) = (root(&mut parent, a), root(&mut parent, b));
-        parent[i.max(j)] = i.min(j);
-    }
-    let triangles = faces.iter().map(|f| f.map(|v| vertices[v])).collect();
-    let mut ids = HashMap::new();
+}
+
+/// Four ridged ribbons with alternating over-under constraints. Each ribbon
+/// has a global potential. No consistent ordering of entire ribbons exists.
+pub fn weave() -> Result<Mescher> {
     let mut xy = vec![];
-    for (i, p) in vertices.iter().enumerate() {
-        let r = root(&mut parent, i);
-        if r == i {
-            ids.insert(i, xy.len());
-            xy.push(p.truncate())
+    let mut faces = vec![];
+    let mut heights = vec![];
+    let stops = [-3., -1.8, -0.6, 0.6, 1.8, 3.];
+    for strip in 0..4 {
+        let vertical = strip >= 2;
+        let center = if strip % 2 == 0 { -1.2 } else { 1.2 };
+        let first = xy.len();
+        for x in stops {
+            for u in [-0.6, 0., 0.6] {
+                let y = center + u;
+                xy.push(if vertical {
+                    DVec2::new(y, -x)
+                } else {
+                    DVec2::new(x, y)
+                });
+                heights.push(if u == 0. { 0.45 } else { 0. });
+            }
+        }
+        for i in 0..5 {
+            for j in 0..2 {
+                let a = first + 3 * i + j;
+                faces.extend([[a, a + 3, a + 4], [a, a + 4, a + 1]]);
+            }
         }
     }
-    for f in &mut faces {
-        *f = f.map(|v| ids[&root(&mut parent, v)])
+    let depths: Vec<_> = faces.iter().map(|f| f.map(|v| heights[v])).collect();
+    let mut m = Mescher::project(xy, faces, &depths, DepthDag::new(80, vec![])?)?;
+    let group = |i: usize| (i * 20..(i + 1) * 20).collect::<Vec<usize>>();
+    for (back, front) in [(0, 2), (2, 1), (1, 3), (3, 0)] {
+        m = m.layer(&group(back), &group(front))?;
     }
-    assemble(xy, faces, triangles, None, false)
+    Ok(m)
+}
+
+impl Mescher {
+    /// Accept an indexed triangle mesh in camera coordinates without
+    /// automatically welding any coincident vertices.
+    pub fn from_triangles(vertices: &[DVec3], faces: &[Face]) -> Result<Self> {
+        if vertices.iter().any(|p| !p.is_finite())
+            || faces.iter().flatten().any(|&i| i >= vertices.len())
+        {
+            return Err(invalid("non-finite point or out-of-range vertex"));
+        }
+        let triangles = faces.iter().map(|f| f.map(|v| vertices[v])).collect();
+        assemble(
+            vertices.iter().map(|v| v.truncate()).collect(),
+            faces.to_vec(),
+            triangles,
+            None,
+            true,
+        )
+    }
 }

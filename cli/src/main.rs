@@ -16,7 +16,7 @@ use std::{
 #[command(
     version,
     about = "Process impossible objects on the CPU",
-    after_help = "INPUT is penrose, torus, weave, a triangle OBJ, or mescher JSON. Vertex indices start at zero."
+    after_help = "INPUT is penrose, fourbar, hexagon, stairs, torus, weave, a triangle OBJ, or mescher JSON. Vertex indices start at zero."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -182,6 +182,9 @@ fn load(input: &str) -> ResultBox<Mescher> {
         "penrose" => penrose()?,
         "torus" => torus()?,
         "weave" => mescher::weave()?,
+        "fourbar" => mescher::fourbar()?,
+        "hexagon" => mescher::hexagon()?,
+        "stairs" => mescher::stairs()?,
         path if path.to_ascii_lowercase().ends_with(".obj") => from_obj(&read(path)?)?,
         path => Mescher::from_json(&read(path)?)?,
     })

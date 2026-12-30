@@ -6,7 +6,7 @@ Build with `cargo build --workspace --locked --release`. The examples below use 
 
 ## Inputs and units
 
-Give any command a preset name (`torus`, `penrose` or `weave`), a triangular OBJ path ending in `.obj`, or the path of a saved JSON mesh. The coordinate system has x rightward, y upward and positive z toward the viewer. Distances use the input length unit. Diffusion and smoothing times use its square. CLI vertex IDs start at zero.
+Give any command a preset name (see [Presets](#presets)), a triangular OBJ path ending in `.obj`, or the path of a saved JSON mesh. The coordinate system has x rightward, y upward and positive z toward the viewer. Distances use the input length unit. Diffusion and smoothing times use its square. CLI vertex IDs start at zero.
 
 ```sh
 target/release/mescher-cli --help
@@ -16,6 +16,25 @@ target/release/mescher-cli render triangle.json --size 600 --wire -o wire.svg
 ```
 
 `inspect` prints vertex, edge, face and depth-graph arc counts, the largest absolute face closure error and the Euclidean harmonic norm. The test is strict. A norm equal to the threshold is classified as impossible. Adjust the absolute tolerance if you rescale the input. The built-in closedness and cut tolerances are absolute up to a largest edge depth of 1,000 and grow in proportion above it.
+
+## Presets
+
+| Name | Shape | Vertices / edges / faces | Depth period | Classification |
+| --- | --- | ---: | ---: | --- |
+| `penrose` | Triangle of three beams | 60 / 180 / 120 | 5√3 ≈ 8.660 | Impossible |
+| `fourbar` | Trapezoid of four beams | 84 / 252 / 168 | 5√3 ≈ 8.660 | Impossible |
+| `hexagon` | Hexagon of six beams | 120 / 360 / 240 | 4√3 ≈ 6.928 | Impossible |
+| `stairs` | Four flights, 16 steps up | 192 / 576 / 384 | 2√6 ≈ 4.899 | Impossible |
+| `torus` | Tilted torus | 640 / 1,920 / 1,280 | none | Possible |
+| `weave` | Four separate ribbons | 72 / 148 / 80 | none | Possible |
+
+The sign of a period depends on the direction of the walk. In the flat stairs, the camera cannot see the risers of two flights, and the treads there have one color. Round the steps to see them.
+
+```sh
+target/release/mescher-cli subdivide stairs --levels 3 -o stairs.json
+target/release/mescher-cli smooth stairs.json --both --time 0.05 -o climb.json
+target/release/mescher-cli render climb.json --smooth -o climb.png
+```
 
 ## Join a cut
 

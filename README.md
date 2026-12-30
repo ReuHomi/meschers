@@ -14,7 +14,7 @@ All three views come from [one mesh](penrose.json). The first uses 120 triangles
 
 This is an unofficial, independent, pure Rust implementation of the geometry processing in [*Meschers: Geometry Processing of Impossible Objects*](https://anadodik.github.io/publication/meschers/) by Ana Dodik et al. (SIGGRAPH 2025). The library and CLI run on a headless CPU. The implementation covers the forward geometry and rendering pipeline and excludes inverse rendering and neural optimization.
 
-**Version 0.2** adds [two ways to export 3D geometry](#take-the-triangle-into-3d), editable crossings and smooth shading. Use [the project guide](PROJECT.md) to choose a workflow for illustration, research, teaching or integration.
+**Version 0.2** adds [two ways to export 3D geometry](#take-the-triangle-into-3d), editable crossings and smooth shading. The main branch also has [three more impossible presets](#more-than-one-triangle). The project is for people who study the paper and want to run, check and change its geometry. See [the project goals](PROJECT.md).
 
 ## Quick start
 
@@ -52,6 +52,22 @@ Both surfaces have genus one. A hole gives a loop somewhere to go. Whether the d
 | [Cut ramp after welding](examples/cut.obj) | 8 / 16 / 8 | 2.22e−16 | 3.53162 | Impossible |
 
 These are measurements from the Linux build with a classification threshold of 1e−9. Norms near 1e−14 are rounding error and vary with the platform and solver. See [the cut experiment](GUIDE.md#join-a-cut) to change the result by opening a seam.
+
+## More than one triangle
+
+| Four-bar | Hexagon | Stairs |
+|:---:|:---:|:---:|
+| ![Four beams joined in an impossible trapezoid](assets/fourbar.png) | ![Six beams joined in an impossible hexagon](assets/hexagon.png) | ![Four rounded flights of steps that climb without end](assets/stairs.png) |
+
+The same generator makes all three and the Penrose triangle. It walks a chain of blocks whose end is exactly behind its start on the screen. The stairs climb 16 steps and arrive at the first step again.
+
+```sh
+target/release/mescher-cli render fourbar -o fourbar.png
+target/release/mescher-cli render hexagon -o hexagon.png
+target/release/mescher-cli inspect stairs --witness
+```
+
+The [preset table](GUIDE.md#presets) gives the depth period of each one and the commands for the rounded stairs.
 
 ## Take the triangle into 3D
 
@@ -129,7 +145,7 @@ cargo run --release --locked -p mescher --example gallery -- target/gallery
 cargo run --release --locked -p mescher --example study -- target/study
 ```
 
-The [gallery program](core/examples/gallery.rs) generates the original nine PNGs. The [comparison study](core/examples/study.rs) generates five more images and both OBJ files. The [guide](GUIDE.md) covers SVG, JSON, OBJ seams and scalar export. See [attribution](ATTRIBUTION.md) for the paper, its license and dependency notes.
+The [gallery program](core/examples/gallery.rs) generates the original nine PNGs. The [comparison study](core/examples/study.rs) generates eight more images and both OBJ files. The [guide](GUIDE.md) covers SVG, JSON, OBJ seams and scalar export. See [attribution](ATTRIBUTION.md) for the paper, its license and dependency notes.
 
 ## Credits
 

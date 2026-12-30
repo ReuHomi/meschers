@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meschers demo</title>
+<meta name="claude:search" content="An interactive demo of impossible objects such as the Penrose triangle and the Penrose stairs. A person drags the light, walks a loop that climbs back to its own start, and reverses the crossings of a woven figure. A large dark picture with a depth chart beside it.">
+<meta name="description" content="Light, walk and reorder impossible objects. Every number comes from the Rust library, in your browser.">
+<style>
+:root{color-scheme:dark;--bg:#101425;--ink:#f3eef2;--soft:#b3b8d6;--line:#363d66;--blue:#7fa8ee;--rose:#fadbd8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:20px max(16px,3vw) 40px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:8px clamp(20px,4vw,56px);align-items:start}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.05;margin:0 0 10px;font-weight:600;text-wrap:balance}
+h2{font-size:17px;margin:0;font-weight:600}
+p{margin:0 0 10px;color:var(--soft)}
+a{color:var(--blue)}
+#stage{position:relative;aspect-ratio:1;width:100%;max-width:min(100%,calc(100vh - 110px));margin:auto;touch-action:pan-y;cursor:grab}
+#stage:active{cursor:grabbing}
+#stage canvas,#stage svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#stage svg{pointer-events:none}
+#stage button{position:absolute;width:19%;height:19%;transform:translate(-50%,-50%);border:2px dashed var(--ink);background:none;border-radius:50%;padding:0}
+#stage button[aria-pressed=true]{border-style:solid}
+#stage button:hover{background:#ffffff22}
+nav{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+button,.check{font:inherit;color:var(--ink);background:none;border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer}
+nav button[aria-pressed=true]{background:var(--rose);color:#101425;border-color:var(--rose)}
+#play{background:var(--blue);color:#101425;border-color:var(--blue);min-width:92px}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+section{border-top:1px solid var(--line);padding:14px 0}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.row input[type=range]{flex:1 1 120px;height:44px;accent-color:var(--blue)}
+.check{display:inline-flex;gap:8px;align-items:center;border:0;padding:0}
+.check input{width:20px;height:20px;accent-color:var(--blue)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:2px 16px;margin:0;font-variant-numeric:tabular-nums}
+dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
+#chart{width:100%;height:130px;display:block;margin:6px 0}
+#chart text{fill:var(--soft);font-size:13px}
+#light{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;align-items:center}
+#light input{width:100%;height:36px;accent-color:var(--rose)}
+#error{color:var(--rose)}
+[hidden]{display:none!important}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}#stage{max-width:min(100%,62vh)}}
+</style>
+</head>
+<body>
+<main>
+<nav id="presets" aria-label="Object"></nav>
+<div id="stage">
+  <canvas id="view" width="640" height="640" role="img" aria-label="The selected object"></canvas>
+  <svg id="trail" viewBox="0 0 640 640" aria-hidden="true"></svg>
+</div>
+<div>
+  <h1 id="title">Walk around once and end up closer</h1>
+  <p id="story"></p>
+  <p id="error" role="alert" hidden></p>
+  <section id="walking">
+    <h2>Walk the loop</h2>
+    <svg id="chart" role="img" aria-label="Depth along the loop"></svg>
+    <div class="row"><button id="play">Walk</button><input id="pos" type="range" min="0" max="1000" value="350" aria-label="Position on the loop"></div>
+    <p id="height" aria-live="off"></p>
+  </section>
+  <section id="weaving" hidden>
+    <h2>Reverse a crossing</h2>
+    <p id="order"></p>
+    <button id="reset">Restore the weave</button>
+  </section>
+  <section>
+    <h2>Move the light</h2>
+    <p>Drag across the picture, or use the sliders.</p>
+    <div id="light">
+      <label for="lx">Left to right</label><input id="lx" type="range" min="-100" max="100" value="-60">
+      <label for="ly">Below to above</label><input id="ly" type="range" min="-100" max="100" value="65">
+    </div>
+    <label class="check" id="roundbox"><input id="round" type="checkbox"> Round the edges</label>
+  </section>
+  <section>
+    <dl>
+      <dt>Can it exist in 3D?</dt><dd id="status"></dd>
+      <dt>Harmonic norm</dt><dd id="norm"></dd>
+      <dt>Mesh</dt><dd id="mesh"></dd>
+    </dl>
+  </section>
+  <p>The <a href="https://github.com/ReuHomi/meschers">Rust library</a> runs in this page and computes every picture and number. Unofficial implementation of <a href="https://doi.org/10.1145/3731422">Meschers</a> by Dodik et al., SIGGRAPH 2025.</p>
+</div>
+</main>
+<script type="module">
+const SIZE = 640;
+const beams = 'Each corner looks correct. Follow the beams once around, and the depth does not return to its first value.';
+const PRESETS = [
+  ['Triangle', beams],
+  ['Four-bar', beams],
+  ['Hexagon', beams],
+  ['Stairs', 'Every step goes up. After 16 steps you stand on the first one again.'],
+  ['Torus', 'An ordinary object, for comparison. It has a hole, but every loop returns to its first depth.'],
+  ['Weave', 'Each ribbon passes over one neighbor and under the other. No ribbon is on top of the pile, although each one has a consistent depth.'],
+];
+// Center of each crossing as a fraction of the picture, in the order of the library.
+const SPOTS = [[-1, 1, 'Lower left'], [-1, -1, 'Upper left'], [1, -1, 'Upper right'], [1, 1, 'Lower right']]
+  .map(([x, y, name]) => [50 + x * 16.8, 50 + y * 16.8, name]);
+const $ = id => document.getElementById(id);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const state = {preset: 0, flips: 0, walk: [], playing: 0};
+let wasm;
+
+const floats = (ptr, n) => Array.from(new Float64Array(wasm.memory.buffer, ptr, n));
+
+function fail(message) {
+  $('error').textContent = message;
+  $('error').hidden = false;
+}
+
+function draw() {
+  let x = $('lx').value / 100, y = $('ly').value / 100;
+  const r = Math.hypot(x, y);
+  if (r > 0.98) { x *= 0.98 / r; y *= 0.98 / r }
+  const ptr = wasm.render(SIZE, x, y, Math.sqrt(1 - x * x - y * y));
+  if (!ptr) return fail('This picture could not be rendered.');
+  const pixels = new Uint8ClampedArray(wasm.memory.buffer, ptr, SIZE * SIZE * 4);
+  $('view').getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), SIZE, SIZE), 0, 0);
+}
+let queued = false;
+function redraw() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw() });
+}
+
+// The point at fraction t of the screen length of the loop.
+function at(t) {
+  const {walk} = state, end = walk.at(-1).s;
+  const i = Math.max(1, walk.findIndex(p => p.s >= t * end));
+  const a = walk[i - 1], b = walk[i], f = (t * end - a.s) / (b.s - a.s || 1);
+  return {i, x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f};
+}
+
+function trace() {
+  const {walk} = state;
+  if (!walk.length) { $('trail').replaceChildren(); return }
+  const t = $('pos').value / 1000, p = at(t);
+  const line = pts => pts.map(q => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ');
+  $('trail').innerHTML = `<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <polyline points="${line(walk)}" stroke="#101425" stroke-width="7" opacity=".55"/>
+    <polyline points="${line(walk)}" stroke="#f3eef2" stroke-width="2" stroke-dasharray="1 7"/>
+    <polyline points="${line([...walk.slice(0, p.i), p])}" stroke="#7fff9f" stroke-width="4"/></g>
+    <circle cx="${walk[0].x}" cy="${walk[0].y}" r="7" fill="#101425" stroke="#f3eef2" stroke-width="3"/>
+    <circle cx="${p.x}" cy="${p.y}" r="10" fill="#7fff9f" stroke="#101425" stroke-width="3"/>`;
+  const w = $('chart').clientWidth, h = 130, top = 24, base = h - 22, end = walk.at(-1);
+  const lo = Math.min(...walk.map(q => q.z)), hi = Math.max(...walk.map(q => q.z));
+  const X = s => 8 + s / end.s * (w - 16), Y = z => base - (z - lo) / (hi - lo) * (base - top);
+  $('chart').innerHTML = `<line x1="8" x2="${w - 8}" y1="${Y(0)}" y2="${Y(0)}" stroke="#363d66"/>
+    <polyline points="${walk.map(q => `${X(q.s)},${Y(q.z)}`).join(' ')}" fill="none" stroke="#7fa8ee" stroke-width="2.5"/>
+    <circle cx="${X(t * end.s)}" cy="${Y(p.z)}" r="7" fill="#7fff9f"/>
+    <text x="8" y="${h - 4}">Start</text><text x="${w - 8}" y="${h - 4}" text-anchor="end">The same point</text>
+    <text x="${w - 8}" y="14" text-anchor="end">+${end.z.toFixed(6)}</text>`;
+  $('height').textContent = t >= 1
+    ? `Back at the start, and ${end.z.toFixed(3)} closer to you.`
+    : `${Math.abs(p.z).toFixed(3)} ${p.z < 0 ? 'farther from' : 'closer to'} you than at the start.`;
+}
+
+function stop() {
+  cancelAnimationFrame(state.playing);
+  state.playing = 0;
+  $('play').textContent = 'Walk';
+}
+function play() {
+  if (state.playing) return stop();
+  const pos = $('pos');
+  if (still.matches) { pos.value = pos.value >= 1000 ? 0 : 1000; return trace() }
+  let from = pos.value >= 1000 ? 0 : +pos.value, start;
+  $('play').textContent = 'Pause';
+  const tick = now => {
+    start ??= now;
+    pos.value = from + (now - start) / 7;
+    trace();
+    if (pos.value >= 1000) return stop();
+    state.playing = requestAnimationFrame(tick);
+  };
+  state.playing = requestAnimationFrame(tick);
+}
+
+function load() {
+  stop();
+  $('error').hidden = true;
+  const {preset, flips} = state, weave = preset === 5;
+  if (!wasm.build(preset, +$('round').checked, flips)) return fail('This object could not be built.');
+  const [norm, , vertices, edges, faces] = floats(wasm.stats(), 5);
+  const raw = floats(wasm.walk(SIZE), wasm.walk_len() * 3);
+  state.walk = [];
+  for (let i = 0, s = 0; i < raw.length; i += 3) {
+    const last = state.walk.at(-1), [x, y, z] = raw.slice(i, i + 3);
+    if (last) s += Math.hypot(x - last.x, y - last.y);
+    state.walk.push({x, y, z, s});
+  }
+  const possible = norm < 1e-9;
+  $('story').textContent = PRESETS[preset][1];
+  $('title').textContent = weave ? 'Four ribbons, and none on top'
+    : possible ? 'This one closes' : 'Walk around once and end up closer';
+  $('status').textContent = weave ? 'Each ribbon can. The drawing order is separate data.' : possible ? 'Yes' : 'No';
+  $('norm').textContent = possible ? `${norm.toExponential(1)}, zero after rounding` : norm.toFixed(6);
+  $('mesh').textContent = `${vertices.toLocaleString('en')} vertices, ${edges.toLocaleString('en')} edges, ${faces.toLocaleString('en')} faces`;
+  $('walking').hidden = !state.walk.length;
+  $('weaving').hidden = !weave;
+  $('roundbox').hidden = preset > 3;
+  const count = [0, 1, 2, 3].filter(i => flips >> i & 1).length;
+  $('order').textContent = count
+    ? `${count} of 4 crossings reversed. The harmonic norm did not change, because no depth changed.`
+    : 'Select a circle in the picture. That crossing changes, and the depth data stays the same.';
+  $('reset').disabled = !count;
+  document.querySelectorAll('#presets button').forEach((b, i) => b.setAttribute('aria-pressed', i === preset));
+  document.querySelectorAll('#stage button').forEach((b, i) => {
+    b.hidden = !weave;
+    b.setAttribute('aria-pressed', !!(flips >> i & 1));
+  });
+  $('view').setAttribute('aria-label', `${PRESETS[preset][0]}, lit from the selected direction`);
+  draw();
+  trace();
+}
+
+PRESETS.forEach(([name], i) => {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => { state.preset = i; load() };
+  $('presets').append(b);
+});
+SPOTS.forEach(([x, y, name], i) => {
+  const b = document.createElement('button');
+  b.style.left = x + '%';
+  b.style.top = y + '%';
+  b.hidden = true;
+  b.setAttribute('aria-label', `Reverse the crossing: ${name.toLowerCase()}`);
+  b.onclick = () => { state.flips ^= 1 << i; load() };
+  $('stage').append(b);
+});
+$('reset').onclick = () => { state.flips = 0; load() };
+$('round').onchange = load;
+$('play').onclick = play;
+$('pos').oninput = () => { stop(); trace() };
+$('lx').oninput = $('ly').oninput = redraw;
+const aim = e => {
+  const r = $('stage').getBoundingClientRect();
+  $('lx').value = ((e.clientX - r.left) / r.width * 2 - 1) * 100;
+  $('ly').value = (1 - (e.clientY - r.top) / r.height * 2) * 100;
+  redraw();
+};
+$('stage').onpointerdown = e => {
+  if (e.target.closest('button') || !wasm) return;
+  $('stage').setPointerCapture(e.pointerId);
+  aim(e);
+};
+$('stage').onpointermove = e => { if ($('stage').hasPointerCapture(e.pointerId)) aim(e) };
+const resized = new ResizeObserver(() => wasm && trace());
+resized.observe($('chart'));
+
+async function module() {
+  const response = await fetch('mescher_web.wasm');
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.arrayBuffer();
+}
+try {
+  wasm = (await WebAssembly.instantiate(await module())).instance.exports;
+  load();
+} catch (e) {
+  fail(`The geometry module did not load (${e.message}).`);
+}
+</script>
+</body>
+</html>

@@ -18,6 +18,8 @@ This is an unofficial, independent, pure Rust implementation of the geometry pro
 
 ## Quick start
 
+To try the objects before you use the command line, [run the browser demo](GUIDE.md#run-the-browser-demo).
+
 Use Rust 1.95 or later with Cargo. Run the commands from the repository root.
 
 ```sh

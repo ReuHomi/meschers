@@ -138,6 +138,20 @@ target/release/mescher-cli render rounded.json --smooth -o polished.png
 
 Use the rounded mesh from the [README](README.md#round-the-corners). The render flag interpolates vertex normals without moving vertices. The separate geometry command named `smooth` changes coordinates or depth. SVG samples lighting at triangle centroids, so use a refined mesh for a finer result.
 
+## Run the browser demo
+
+The [demo](web) lets a reader move the light, walk the witness loop and reverse a crossing of the weave. The same Rust library runs in the page as WebAssembly, so its numbers are the numbers of the CLI. **Round the edges** is the same as `subdivide --levels 2`, then `smooth --both --time 0.05`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build -p mescher-web --profile web --target wasm32-unknown-unknown --locked
+mkdir -p target/web
+cp web/index.html target/wasm32-unknown-unknown/web/mescher_web.wasm target/web/
+python3 -m http.server --directory target/web
+```
+
+Open `http://localhost:8000`. Use a server, because a browser does not load the module from a `file:` address.
+
 ## Embed the library
 
 From a neighboring Cargo project use `cargo add --path ../meschers/core`. The library is used directly from source. It has no CLI or display dependency.

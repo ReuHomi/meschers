@@ -1,6 +1,6 @@
 # What Meschers is for
 
-**Meschers is for people who study the paper [*Meschers: Geometry Processing of Impossible Objects*](https://doi.org/10.1145/3731422) and want to run, check and change its geometry.** They are students and researchers in geometry processing, graphics and visual perception. They can use a command line or a Rust library. They do not need a GPU or a display.
+**Meschers is for people who study the paper [*Meschers: Geometry Processing of Impossible Objects*](https://doi.org/10.1145/3731422) and want to run, check and change its geometry.** They are students and researchers in geometry processing, graphics and visual perception. They can use a browser demo, a command line or a Rust library. They do not need a GPU or a display.
 
 The project has one job: **make each forward result in the paper something you can reproduce, measure and question.**
 
@@ -39,7 +39,7 @@ These are proposals. Each one must pass its check before the guide describes it.
 
 | Order | Problem | Change | Check |
 | --- | --- | --- | --- |
-| 1 | A reader must build the project before they see an impossible object change. | Publish a browser demo. Let the reader move the light, reverse a crossing and trace the witness loop. | A person with no installed tools does all three. The numbers agree with the CLI. |
+| 1 | A reader must build the project before they see an impossible object change. | Publish the [browser demo](GUIDE.md#run-the-browser-demo). It lets the reader move the light, reverse a crossing and trace the witness loop. | A person with no installed tools does all three. The numbers agree with the CLI. |
 | 2 | Only Linux is tested, and only by hand. | Run the test suite on Linux, macOS and Windows for each change. | All three targets pass the same tests. |
 | 3 | One witness loop does not describe every independent loop. | Add a cycle basis, then let the caller set the periods. | Recover two independent, prescribed periods on a synthetic surface. Each face stays closed. |
 

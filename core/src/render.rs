@@ -72,6 +72,14 @@ fn palette(x: f64) -> DVec3 {
     DVec3::from(ramp[i]).lerp(ramp[i + 1].into(), t - i as f64)
 }
 
+// Fit the mesh in the center of a square image. The y axis points down.
+fn screen(m: &Mescher, width: f64) -> impl Fn(DVec2) -> DVec2 {
+    let lo = m.xy.iter().copied().fold(DVec2::INFINITY, DVec2::min);
+    let hi = m.xy.iter().copied().fold(DVec2::NEG_INFINITY, DVec2::max);
+    let scale = 0.84 * width / (hi - lo).max_element();
+    move |p| (p - (lo + hi) * 0.5) * DVec2::new(scale, -scale) + DVec2::splat(width * 0.5)
+}
+
 struct Triangle {
     p: [DVec2; 3],
     flat: (DVec3, f64),
@@ -112,12 +120,7 @@ impl View<'_> {
             .light
             .try_normalize()
             .ok_or_else(|| invalid("invalid light direction"))?;
-        let lo = m.xy.iter().copied().fold(DVec2::INFINITY, DVec2::min);
-        let hi = m.xy.iter().copied().fold(DVec2::NEG_INFINITY, DVec2::max);
-        let scale = 0.84 * width / (hi - lo).max_element();
-        let screen = |p: DVec2| {
-            (p - (lo + hi) * 0.5) * DVec2::new(scale, -scale) + DVec2::splat(width * 0.5)
-        };
+        let screen = screen(m, width);
         // Only local geometry is needed here. Avoid assembling sparse matrices
         // on the render path. The raw cross product gives twice the face area.
         let mut sums = (shading == Shading::Smooth).then(|| vec![DVec3::ZERO; m.xy.len()]);
@@ -162,11 +165,30 @@ impl View<'_> {
         Ok(triangles)
     }
 
+    /// Vertex positions in output pixels, to draw over an image of this view.
+    pub fn positions(&self, m: &Mescher) -> Vec<DVec2> {
+        m.xy.iter()
+            .copied()
+            .map(screen(m, self.size as f64))
+            .collect()
+    }
+
     /// Rasterize with four coverage samples per output pixel.
     pub fn png(&self, m: &Mescher, out: impl Write) -> Result<()> {
         self.png_with_shading(m, Shading::Flat, out)
     }
     pub fn png_with_shading(&self, m: &Mescher, shading: Shading, out: impl Write) -> Result<()> {
+        let data = self.rgb(m, shading)?;
+        let mut encoder = png::Encoder::new(out, self.size, self.size);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&data)?;
+        writer.finish()?;
+        Ok(())
+    }
+    /// The pixels of the PNG as rows of 8-bit RGB triples.
+    pub fn rgb(&self, m: &Mescher, shading: Shading) -> Result<Vec<u8>> {
         let width = self.size as usize * 2;
         let triangles = self.prepare(m, width as f64, shading)?;
         let mut pixels = vec![PAPER; width * width];
@@ -210,13 +232,7 @@ impl View<'_> {
                 }
             }
         }
-        let mut encoder = png::Encoder::new(out, self.size, self.size);
-        encoder.set_color(png::ColorType::Rgb);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header()?;
-        writer.write_image_data(&data)?;
-        writer.finish()?;
-        Ok(())
+        Ok(data)
     }
 
     /// Vector export uses one scalar sample per triangle at its centroid.

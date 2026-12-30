@@ -1,0 +1,15 @@
+[package]
+name = "mescher-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "WebAssembly interface for the browser demo"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mescher = { path = "../core" }

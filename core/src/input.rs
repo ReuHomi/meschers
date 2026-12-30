@@ -1,6 +1,7 @@
 use crate::{DVec2, DVec3, DepthDag, Error, Face, Mescher, Result, invalid};
 use glam::IVec3;
-use std::collections::{HashMap, HashSet};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::TAU;
 
 fn assemble(
@@ -129,28 +130,59 @@ fn key(p: DVec3) -> [u64; 2] {
 }
 
 // Auto-weld only reversed copies of boundary edges, leaving unrelated
-// layers at coincident screen points separate.
-fn seams(vertices: &[DVec3], faces: &[Face]) -> Vec<[usize; 2]> {
-    let mut edges = HashSet::new();
-    for &[a, b, c] in faces {
-        edges.extend([[a, b], [b, c], [c, a]])
-    }
-    let mut lookup: HashMap<_, [usize; 2]> = HashMap::new();
-    let mut pairs = vec![];
-    for &[i, j] in &edges {
+// layers at coincident screen points separate. When several sheets share a
+// projected edge, copies with equal depths match first. At most one pair with
+// different depths may remain, because any other choice would be arbitrary.
+fn seams(vertices: &[DVec3], faces: &[Face]) -> Result<Vec<[usize; 2]>> {
+    let directed = || faces.iter().flat_map(|&[a, b, c]| [[a, b], [b, c], [c, a]]);
+    let edges: HashSet<_> = directed().collect();
+    // Both lists store endpoints in the order of the screen key.
+    let mut groups: BTreeMap<_, [Vec<[usize; 2]>; 2]> = BTreeMap::new();
+    for [i, j] in directed() {
         if edges.contains(&[j, i]) {
             continue;
         }
         let (a, b) = (key(vertices[i]), key(vertices[j]));
-        if a == b {
-            continue;
+        match a.cmp(&b) {
+            Ordering::Less => groups.entry([a, b]).or_default()[0].push([i, j]),
+            Ordering::Greater => groups.entry([b, a]).or_default()[1].push([j, i]),
+            Ordering::Equal => {}
         }
-        if let Some(&[u, v]) = lookup.get(&[b, a]) {
-            pairs.extend([[i, v], [j, u]]);
-        }
-        lookup.insert([a, b], [i, j]);
     }
-    pairs
+    let mut pairs = vec![];
+    let mut weld = |[i, j]: [usize; 2], [u, v]: [usize; 2]| pairs.extend([[i, u], [j, v]]);
+    for [mut left, mut right] in groups.into_values() {
+        if left.len() > 1 || right.len() > 1 {
+            let same = |p: &[usize; 2], q: &[usize; 2]| {
+                (0..2).all(|k| vertices[p[k]].z == vertices[q[k]].z)
+            };
+            // Only one-to-one matches qualify. Exact duplicates stay ambiguous.
+            let (l, r) = (left.clone(), right.clone());
+            let unique = |p: &[usize; 2], own: &[[usize; 2]], other: &[[usize; 2]]| {
+                let count = |edges: &[[usize; 2]]| edges.iter().filter(|q| same(p, q)).count();
+                count(own) == 1 && count(other) == 1
+            };
+            left.retain(|p| !unique(p, &l, &r));
+            right.retain(|q| !unique(q, &r, &l));
+            for p in l.iter().filter(|p| unique(p, &l, &r)) {
+                for q in r.iter().filter(|q| same(p, q)) {
+                    weld(*p, *q)
+                }
+            }
+        }
+        match (left.as_slice(), right.as_slice()) {
+            ([], _) | (_, []) => {}
+            ([p], [q]) => weld(*p, *q),
+            ([[i, j], ..], _) => {
+                return Err(Error::Invalid(format!(
+                    "ambiguous seam at OBJ edge {} {}; several sheets share its projection, so add # weld or # no-weld comments",
+                    i + 1,
+                    j + 1
+                )));
+            }
+        }
+    }
+    Ok(pairs)
 }
 
 /// Import oriented OBJ triangles. Comments of the form "# weld 1 7"
@@ -224,7 +256,7 @@ impl ObjOptions {
             }
         }
         if automatic {
-            weld = seams(&vertices, &faces)
+            weld = seams(&vertices, &faces)?
         }
         let mut parent: Vec<_> = (0..vertices.len()).collect();
         for [a, b] in weld {

@@ -147,12 +147,14 @@ impl Mescher {
         let local: Vec<_> = (0..self.faces.len())
             .map(|i| self.local(i).map(|p| p.z))
             .collect();
-        let mut offsets = vec![None; self.faces.len()];
+        let tolerance = self.tolerance(1e-9);
+        let mut offsets = vec![0.; self.faces.len()];
+        let mut placed = vec![false; self.faces.len()];
         for start in 0..self.faces.len() {
-            if offsets[start].is_some() {
+            if placed[start] {
                 continue;
             }
-            offsets[start] = Some(0.);
+            placed[start] = true;
             let mut queue = VecDeque::from([start]);
             while let Some(i) = queue.pop_front() {
                 for (k, &(e, _)) in self.boundary[i].iter().enumerate() {
@@ -164,21 +166,18 @@ impl Mescher {
                             continue;
                         }
                         // Edge winding is reversed in the adjacent face.
-                        let z = offsets[i].unwrap() + local[i][k] - local[j][(l + 1) % 3];
-                        match offsets[j] {
-                            None => {
-                                offsets[j] = Some(z);
-                                queue.push_back(j)
+                        let z = offsets[i] + local[i][k] - local[j][(l + 1) % 3];
+                        if !placed[j] {
+                            placed[j] = true;
+                            offsets[j] = z;
+                            queue.push_back(j)
+                        } else if (offsets[j] - z).abs() > tolerance {
+                            if !seam.is_empty() {
+                                return Err(invalid(
+                                    "insufficient seam; a nonzero depth period remains",
+                                ));
                             }
-                            Some(old) if (old - z).abs() > 1e-9 => {
-                                if !seam.is_empty() {
-                                    return Err(invalid(
-                                        "insufficient seam; a nonzero depth period remains",
-                                    ));
-                                }
-                                split[e] = true;
-                            }
-                            _ => {}
+                            split[e] = true;
                         }
                     }
                 }
@@ -212,13 +211,13 @@ impl Mescher {
                 continue;
             }
             let v = self.faces[start / 3][start % 3];
-            let z = offsets[start / 3].unwrap() + local[start / 3][start % 3];
+            let z = offsets[start / 3] + local[start / 3][start % 3];
             let mut stack = vec![start];
             while let Some(c) = stack.pop() {
                 if corners[c] != usize::MAX {
                     continue;
                 }
-                if (offsets[c / 3].unwrap() + local[c / 3][c % 3] - z).abs() > 1e-9 {
+                if (offsets[c / 3] + local[c / 3][c % 3] - z).abs() > tolerance {
                     return Err(invalid("inconsistent depth across a cut vertex"));
                 }
                 corners[c] = vertices.len();

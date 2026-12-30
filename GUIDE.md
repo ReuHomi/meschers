@@ -15,7 +15,7 @@ target/release/mescher-cli project penrose -o triangle.json
 target/release/mescher-cli render triangle.json --size 600 --wire -o wire.svg
 ```
 
-`inspect` prints vertex, edge, face and depth-graph arc counts, the largest absolute face closure error and the Euclidean harmonic norm. The test is strict. A norm equal to the threshold is classified as impossible. Adjust the absolute tolerance if you rescale the input.
+`inspect` prints vertex, edge, face and depth-graph arc counts, the largest absolute face closure error and the Euclidean harmonic norm. The test is strict. A norm equal to the threshold is classified as impossible. Adjust the absolute tolerance if you rescale the input. The built-in closedness and cut tolerances are absolute up to a largest edge depth of 1,000 and grow in proportion above it.
 
 ## Join a cut
 
@@ -34,7 +34,7 @@ Add the comment `# no-weld` to a copy of the OBJ to keep the cut open. The resul
 # weld 2 10
 ```
 
-OBJ indices start at one. Negative indices are relative to the most recent vertex. The importer reads `v x y z` and triangular `f` records and ignores texture and normal suffixes. Triangulate polygons and remove unused vertices first. Faces must have compatible winding and a single fan at each vertex. Automatic pairing uses opposite boundary edges with exactly matching projected endpoints. Use explicit pairs when several sheets coincide. Floating-point near matches require correction in the input.
+OBJ indices start at one. Negative indices are relative to the most recent vertex. The importer reads `v x y z` and triangular `f` records and ignores texture and normal suffixes. Triangulate polygons and remove unused vertices first. Faces must have compatible winding and a single fan at each vertex. Automatic pairing uses opposite boundary edges with exactly matching projected endpoints. When several sheets share a projected edge, the importer first pairs the copies with equal depths. One remaining pair can differ in depth. The importer rejects any other combination as ambiguous and names an edge. Use explicit pairs in that case. Floating-point near matches require correction in the input.
 
 ## Refine, smooth and measure
 

@@ -183,7 +183,7 @@ impl Mescher {
         }
         if self.zeta.len() != self.edges.len()
             || self.zeta.iter().any(|z| !z.is_finite())
-            || self.residual() >= 1e-10
+            || self.residual() >= self.tolerance(1e-10)
         {
             return Err(invalid("invalid or non-closed depth form"));
         }
@@ -198,6 +198,12 @@ impl Mescher {
             }
         }
         Ok(())
+    }
+    // Rounding grows with the depth values. Keep the absolute floor for models
+    // of ordinary size and widen it in proportion once depths exceed 1e3.
+    pub(crate) fn tolerance(&self, floor: f64) -> f64 {
+        let scale = self.zeta.iter().fold(0f64, |m, z| m.max(z.abs()));
+        floor * (scale * 1e-3).max(1.)
     }
     pub fn residual(&self) -> f64 {
         self.boundary

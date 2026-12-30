@@ -183,3 +183,86 @@ fn invalid_topology_and_nonfinite_input_are_rejected() {
     }
     assert!(from_obj("v NaN 0 0").is_err());
 }
+
+// Unit quads from x0 to x0 + 1 at constant depth, with no shared vertices.
+fn quads(sheets: &[(f64, f64)]) -> String {
+    let mut s = String::new();
+    for (n, (x, z)) in sheets.iter().enumerate() {
+        for (u, v) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.)] {
+            s += &format!("v {} {v} {z}\n", x + u);
+        }
+        let i = 4 * n + 1;
+        s += &format!("f {i} {} {}\nf {i} {} {}\n", i + 1, i + 2, i + 2, i + 3);
+    }
+    s
+}
+
+#[test]
+fn stacked_sheets_weld_by_depth_in_every_run() -> Result<()> {
+    // Hash iteration order once selected the sheet that received the seam.
+    for _ in 0..50 {
+        let m = from_obj(&quads(&[(-1., 0.), (-1., 5.), (0., 0.)]))?;
+        assert_eq!(m.xy().len(), 10);
+        assert_eq!(max_abs(m.zeta()), 0.);
+    }
+    let two = from_obj(&quads(&[(-1., 0.), (0., 0.), (-1., 5.), (0., 5.)]))?;
+    assert_eq!(two.xy().len(), 12);
+    assert_eq!(max_abs(two.zeta()), 0.);
+    // One inexact pair can remain after the exact match.
+    let rest = from_obj(&quads(&[(-1., 0.), (0., 0.), (-1., 5.), (0., 6.)]))?;
+    assert_eq!(rest.xy().len(), 12);
+    Ok(())
+}
+
+#[test]
+fn ambiguous_seams_ask_for_explicit_pairs() -> Result<()> {
+    let obj = quads(&[(-1., 0.), (-1., 5.), (0., 2.)]);
+    let error = from_obj(&obj).unwrap_err().to_string();
+    assert!(error.contains("ambiguous seam"), "{error}");
+    assert_eq!(from_obj(&format!("# no-weld\n{obj}"))?.xy().len(), 12);
+    let explicit = from_obj(&format!("{obj}# weld 2 9\n# weld 3 12\n"))?;
+    assert_eq!(explicit.xy().len(), 10);
+    Ok(())
+}
+
+#[test]
+fn large_coordinates_keep_the_classification() -> Result<()> {
+    for scale in [1e-6, 1e3, 1e6, 1e8] {
+        for (m, seams) in [(penrose()?, true), (torus()?, false)] {
+            let depths: Vec<_> = (0..m.faces().len())
+                .map(|i| m.local(i).map(|p| p.z * scale))
+                .collect();
+            let big = Mescher::project(
+                m.xy().iter().map(|p| *p * scale).collect(),
+                m.faces().to_vec(),
+                &depths,
+                m.dag().clone(),
+            )?;
+            assert_eq!(!big.cut(&[])?.seams.is_empty(), seams, "{scale}");
+            assert_eq!(big.hodge()?.possible(1e-9 * scale.max(1.)), !seams);
+            assert_eq!(Mescher::from_json(&big.to_json()?)?.zeta(), big.zeta());
+        }
+        let m = torus()?.bent()?;
+        let points: Vec<_> = m.vertices.iter().map(|p| *p * scale).collect();
+        let big = Mescher::from_triangles(&points, &m.faces)?;
+        assert_eq!(big.dag().arcs().len(), torus()?.dag().arcs().len());
+    }
+    Ok(())
+}
+
+#[test]
+fn tolerance_still_rejects_an_open_face() -> Result<()> {
+    let build = |scale: f64, gap: f64| {
+        Mescher::from_depth_edges(
+            vec![DVec2::ZERO, DVec2::X, DVec2::Y],
+            vec![[0, 1, 2]],
+            &[(0, 1, scale), (1, 2, scale), (2, 0, gap - 2. * scale)],
+            vec![],
+        )
+    };
+    assert!(build(1., 1e-9).is_err());
+    assert!(build(1e6, 1e-5).is_err());
+    assert!(build(1e6, 0.).is_ok());
+    assert!(DepthDag::from_triangles(&[[DVec3::NAN; 3]]).is_err());
+    Ok(())
+}

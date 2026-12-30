@@ -5,7 +5,12 @@ use mescher::{
     render::{View, normalize},
     torus,
 };
-use std::{fs, io::Write, path::PathBuf, process::ExitCode};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 #[derive(Parser)]
 #[command(
@@ -146,15 +151,39 @@ fn parse_light(s: &str) -> Result<DVec3, String> {
 }
 
 type ResultBox<T> = Result<T, Box<dyn std::error::Error>>;
+
+// A reader such as `head` may close stdout early. That must not stop a command
+// before it saves its output file. Report every other write error.
+fn print_line(line: std::fmt::Arguments) -> io::Result<()> {
+    match writeln!(io::stdout().lock(), "{line}") {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result,
+    }
+}
+macro_rules! say {
+    ($($arg:tt)*) => { print_line(format_args!($($arg)*))? };
+}
+
+fn read(path: impl AsRef<Path>) -> ResultBox<String> {
+    let path = path.as_ref();
+    fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()).into())
+}
+fn write(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> ResultBox<()> {
+    let path = path.as_ref();
+    fs::write(path, data).map_err(|e| format!("cannot write {}: {e}", path.display()).into())
+}
+fn id(s: &str) -> ResultBox<usize> {
+    let s = s.trim();
+    s.parse()
+        .map_err(|_| format!("invalid index \"{s}\"").into())
+}
 fn load(input: &str) -> ResultBox<Mescher> {
     Ok(match input {
         "penrose" => penrose()?,
         "torus" => torus()?,
         "weave" => mescher::weave()?,
-        path if path.to_ascii_lowercase().ends_with(".obj") => {
-            from_obj(&fs::read_to_string(path)?)?
-        }
-        path => Mescher::from_json(&fs::read_to_string(path)?)?,
+        path if path.to_ascii_lowercase().ends_with(".obj") => from_obj(&read(path)?)?,
+        path => Mescher::from_json(&read(path)?)?,
     })
 }
 
@@ -179,14 +208,14 @@ fn run() -> ResultBox<()> {
                     if let Some(s) = seam {
                         for edge in s.split(',') {
                             let (a, b) = edge.split_once('-').ok_or("expected edge a-b")?;
-                            edges.push([a.parse()?, b.parse()?]);
+                            edges.push([id(a)?, id(b)?]);
                         }
                     }
                     m.cut(&edges)?
                 }
             };
-            fs::write(output, mesh.to_obj())?;
-            println!(
+            write(output, mesh.to_obj())?;
+            say!(
                 "vertices={} faces={} seams={}",
                 mesh.vertices.len(),
                 mesh.faces.len(),
@@ -204,7 +233,7 @@ fn run() -> ResultBox<()> {
                 let mut ids = vec![];
                 for item in s.split(',') {
                     let (a, b) = item.split_once('-').unwrap_or((item, item));
-                    let (a, b) = (a.parse::<usize>()?, b.parse::<usize>()?);
+                    let (a, b) = (id(a)?, id(b)?);
                     if a > b || b >= m.faces().len() {
                         return Err("invalid face range".into());
                     }
@@ -213,7 +242,7 @@ fn run() -> ResultBox<()> {
                 Ok(ids)
             };
             let out = m.layer(&group(&back)?, &group(&front)?)?;
-            fs::write(output, out.to_json()?)?;
+            write(output, out.to_json()?)?;
         }
         Command::Inspect {
             input,
@@ -245,20 +274,20 @@ fn run() -> ResultBox<()> {
                 if witness {
                     report["witness"] = serde_json::to_value(cycle)?
                 }
-                println!("{report}");
+                say!("{report}");
                 return Ok(());
             }
             if let Some(c) = cycle {
-                println!("loop={:?} period={:.12e}", c.vertices, c.period)
+                say!("loop={:?} period={:.12e}", c.vertices, c.period)
             }
-            println!(
+            say!(
                 "vertices={} edges={} faces={} depth_arcs={}",
                 m.xy().len(),
                 m.edges().len(),
                 m.faces().len(),
                 m.dag().arcs().len()
             );
-            println!(
+            say!(
                 "closedness_inf={:.12e}\nharmonic_l2={:.12e}\nstatus={}",
                 m.residual(),
                 h.norm(),
@@ -279,11 +308,11 @@ fn run() -> ResultBox<()> {
                     geometry_only,
                     no_auto_weld,
                 }
-                .read(&fs::read_to_string(input)?)?
+                .read(&read(input)?)?
             } else {
                 load(&input)?
             };
-            fs::write(output, m.to_json()?)?
+            write(output, m.to_json()?)?
         }
         Command::Smooth {
             input,
@@ -301,12 +330,12 @@ fn run() -> ResultBox<()> {
             let m = load(&input)?;
             let result = m.smooth(mode, time)?;
             let op = m.operators();
-            println!(
+            say!(
                 "fixed_metric_harmonic_l2_before={:.12e}\nfixed_metric_harmonic_l2_after={:.12e}",
                 op.decompose(m.zeta())?.norm(),
                 op.decompose(result.zeta())?.norm()
             );
-            fs::write(output, result.to_json()?)?;
+            write(output, result.to_json()?)?;
         }
         Command::Subdivide {
             input,
@@ -320,7 +349,7 @@ fn run() -> ResultBox<()> {
                 }
                 m = m.subdivide()?
             }
-            fs::write(output, m.to_json()?)?;
+            write(output, m.to_json()?)?;
         }
         Command::Geodesic {
             input,
@@ -332,12 +361,11 @@ fn run() -> ResultBox<()> {
             let t = time.unwrap_or(op.mean_edge.powi(2));
             let d = op.geodesic(source, t)?;
             let u = op.heat(source, t)?;
-            let mut file = std::io::BufWriter::new(fs::File::create(output)?);
-            writeln!(file, "vertex,distance,heat")?;
-            for (i, value) in d.iter().enumerate() {
-                writeln!(file, "{i},{value},{}", u[i])?
+            let mut csv = String::from("vertex,distance,heat\n");
+            for (i, (distance, heat)) in d.iter().zip(&u).enumerate() {
+                csv += &format!("{i},{distance},{heat}\n")
             }
-            file.flush()?;
+            write(output, csv)?;
         }
         Command::Render {
             input,
@@ -350,6 +378,12 @@ fn run() -> ResultBox<()> {
             source,
             time,
         } => {
+            // Check the format before any expensive solve.
+            let png = match output.extension().and_then(|s| s.to_str()) {
+                Some(s) if s.eq_ignore_ascii_case("png") => true,
+                Some(s) if s.eq_ignore_ascii_case("svg") => false,
+                _ => return Err("expected a .png or .svg output path".into()),
+            };
             let m = load(&input)?;
             let values = if let Some(field) = field {
                 let op = m.operators();
@@ -372,14 +406,12 @@ fn run() -> ResultBox<()> {
                 wire,
                 field: values.as_deref(),
             };
-            match output.extension().and_then(|s| s.to_str()) {
-                Some("png") => {
-                    let mut bytes = vec![];
-                    view.png_with_shading(&m, shading, &mut bytes)?;
-                    fs::write(output, bytes)?
-                }
-                Some("svg") => fs::write(output, view.svg_with_shading(&m, shading)?)?,
-                _ => return Err("expected a .png or .svg output path".into()),
+            if png {
+                let mut bytes = vec![];
+                view.png_with_shading(&m, shading, &mut bytes)?;
+                write(output, bytes)?
+            } else {
+                write(output, view.svg_with_shading(&m, shading)?)?
             }
         }
     }

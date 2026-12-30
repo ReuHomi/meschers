@@ -62,6 +62,9 @@ impl DepthDag {
         Self::periodic(triangles, None)
     }
     pub(crate) fn periodic(triangles: &[[DVec3; 3]], period: Option<f64>) -> Result<Self> {
+        if triangles.iter().flatten().any(|p| !p.is_finite()) {
+            return Err(invalid("non-finite triangle"));
+        }
         let mut arcs = vec![];
         let mut spans: Vec<_> = triangles
             .iter()
@@ -80,12 +83,15 @@ impl DepthDag {
                 }
                 let b = triangles[j];
                 let polygon = overlap(a.map(DVec3::truncate), b.map(DVec3::truncate));
+                // On steep faces, rounding follows the depth range of the
+                // triangles, even where the compared depths are near zero.
+                let range = a.iter().chain(&b).fold(0f64, |m, p| m.max(p.z.abs()));
                 let (mut behind, mut ahead) = (false, false);
                 for p in polygon {
                     let x = depth(a, p);
                     let y = depth(b, p);
                     let y = period.map_or(y, |h| y + h * ((x - y) / h).round());
-                    let eps = 1e-10 * (1. + x.abs() + y.abs());
+                    let eps = (1e-10 * (1. + x.abs() + y.abs())).max(1e-13 * range);
                     behind |= x < y - eps;
                     ahead |= x > y + eps;
                 }

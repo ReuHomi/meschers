@@ -72,7 +72,7 @@ Its period is 8.660254037844389. The tests independently sum the directed edges 
 
 Section 4.6 describes two constructions. The [cut implementation](core/src/embed.rs) propagates face depth origins by breadth-first traversal across uncut edges. The shared endpoint gives the translation needed to align the two local charts. Each connected fan of corners around an original vertex gets one output vertex. A separating cut can introduce independent components, each with its own arbitrary depth origin.
 
-Automatic seam selection extends the user-specified construction in the paper. Retain the traversal forest and split inconsistent adjacencies when the depth mismatch exceeds 1e−9 input units. This heuristic is order dependent and has no minimum-length guarantee. The explicit option rejects a cut that leaves unresolved periods. The bent construction instead uses the potential from the original weighted decomposition and keeps all face indices.
+Automatic seam selection extends the user-specified construction in the paper. Retain the traversal forest and split inconsistent adjacencies when the depth mismatch exceeds 1e−9 input units, or 1e−12 of the largest edge depth when that is greater. This heuristic is order dependent and has no minimum-length guarantee. The explicit option rejects a cut that leaves unresolved periods. The bent construction instead uses the potential from the original weighted decomposition and keeps all face indices.
 
 | Penrose experiment | Vertices | Edges | Faces | Harmonic norm on OBJ reimport |
 | --- | ---: | ---: | ---: | ---: |

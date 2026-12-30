@@ -78,3 +78,48 @@ fn round_trip_every_command() {
     cli(&["render", &base, "--smooth", "--size", "64", "-o", &png]);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn closed_stdout_does_not_discard_the_output_file() {
+    let path = std::env::temp_dir().join(format!("mescher-pipe-{}.json", std::process::id()));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mescher-cli"))
+        .args(["smooth", "penrose", "-o", path.to_str().unwrap()])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert!(child.wait().unwrap().success());
+    assert!(fs::read_to_string(&path).unwrap().contains("\"zeta\""));
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn errors_name_the_file_or_value() {
+    let fail = |args: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_mescher-cli"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        String::from_utf8(result.stderr).unwrap()
+    };
+    assert!(fail(&["inspect", "missing.obj"]).contains("cannot read missing.obj"));
+    assert!(fail(&["render", "torus", "-o", "x.gif"]).contains(".png or .svg"));
+    let seam = ["embed", "penrose", "--mode", "cut", "--seam", "8-x"];
+    assert!(fail(&[&seam[..], &["-o", "x.obj"]].concat()).contains("invalid index \"x\""));
+}
+
+#[test]
+fn render_accepts_an_uppercase_extension() {
+    let path = std::env::temp_dir().join(format!("mescher-{}.PNG", std::process::id()));
+    cli(&[
+        "render",
+        "penrose",
+        "--size",
+        "16",
+        "-o",
+        path.to_str().unwrap(),
+    ]);
+    assert!(fs::read(&path).unwrap().starts_with(b"\x89PNG"));
+    fs::remove_file(path).unwrap();
+}

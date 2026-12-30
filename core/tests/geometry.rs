@@ -266,3 +266,48 @@ fn tolerance_still_rejects_an_open_face() -> Result<()> {
     assert!(DepthDag::from_triangles(&[[DVec3::NAN; 3]]).is_err());
     Ok(())
 }
+
+#[test]
+fn impossible_presets_survive_every_operation() -> Result<()> {
+    let period = |m: &Mescher| Ok::<_, Error>(m.depth_loop(1e-9)?.unwrap().period.abs());
+    for (m, expected) in [
+        (penrose()?, 75f64.sqrt()),
+        (fourbar()?, 75f64.sqrt()),
+        (hexagon()?, 48f64.sqrt()),
+        (stairs()?, 24f64.sqrt()),
+    ] {
+        // A closed surface with one hole, like the torus.
+        assert_eq!(m.xy().len() + m.faces().len(), m.edges().len());
+        assert!(m.operators().geodesic(0, 1.).is_ok());
+        assert!(m.residual() < 1e-12);
+        assert!(!m.dag().arcs().is_empty());
+        let fine = m.subdivide()?;
+        for edited in [
+            fine.smooth(Smooth::Screen, 0.05)?,
+            fine.smooth(Smooth::Depth, 0.05)?,
+            fine.smooth(Smooth::Both, 0.05)?,
+            fine,
+            m.clone(),
+        ] {
+            assert!((period(&edited)? - expected).abs() < 1e-9);
+        }
+        for conventional in [m.cut(&[])?, m.bent()?] {
+            let read = from_obj(&conventional.to_obj())?;
+            assert!(read.hodge()?.possible(1e-9));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_flight_of_the_stairs_climbs() -> Result<()> {
+    // The view is (1,1,2) in block coordinates. This is the vertical block
+    // axis in camera coordinates.
+    let m = stairs()?;
+    let up = DVec3::new(0., (1f64 / 3.).sqrt(), (2f64 / 3.).sqrt());
+    let normals = m.operators().normals;
+    let count = |d: DVec3| normals.iter().filter(|n| n.dot(d) > 1. - 1e-9).count();
+    // Two triangles for each tread and each underside.
+    assert_eq!((count(up), count(-up)), (32, 32));
+    Ok(())
+}

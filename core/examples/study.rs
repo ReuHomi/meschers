@@ -1,9 +1,9 @@
 //! Compare the two conventional embeddings and the effects of ordering.
 use glam::DQuat;
 use mescher::{
-    Mescher, Result, Smooth, penrose,
+    Mescher, Result, Smooth, fourbar, hexagon, penrose,
     render::{Shading, View},
-    weave,
+    stairs, weave,
 };
 use std::{
     fs::{self, File},
@@ -34,11 +34,15 @@ fn main() -> Result<()> {
     draw("weave", &woven, Shading::Flat)?;
     let edited = woven.layer(&(40..60).collect::<Vec<_>>(), &(0..20).collect::<Vec<_>>())?;
     draw("over", &edited, Shading::Flat)?;
-    let rounded = p
-        .subdivide()?
-        .subdivide()?
-        .subdivide()?
-        .smooth(Smooth::Both, 0.09)?;
-    draw("polished", &rounded, Shading::Smooth)?;
+    let round = |m: &Mescher, time| {
+        m.subdivide()?
+            .subdivide()?
+            .subdivide()?
+            .smooth(Smooth::Both, time)
+    };
+    draw("polished", &round(&p, 0.09)?, Shading::Smooth)?;
+    draw("fourbar", &fourbar()?, Shading::Flat)?;
+    draw("hexagon", &hexagon()?, Shading::Flat)?;
+    draw("stairs", &round(&stairs()?, 0.05)?, Shading::Smooth)?;
     Ok(())
 }

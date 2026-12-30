@@ -58,6 +58,10 @@ fn round_trip_every_command() {
         serde_json::from_str(&cli(&["inspect", "penrose", "--json", "--witness"])).unwrap();
     assert_eq!(report["status"], "impossible");
     assert!(report["witness"]["period"].as_f64().unwrap().abs() > 8.);
+    for name in ["fourbar", "hexagon", "stairs"] {
+        assert!(cli(&["inspect", name]).contains("status=impossible"));
+        cli(&["render", name, "--size", "64", "-o", &png]);
+    }
     let obj = path("model.obj");
     for mode in ["cut", "bent"] {
         cli(&["embed", "penrose", "--mode", mode, "-o", &obj]);

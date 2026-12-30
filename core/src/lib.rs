@@ -12,7 +12,7 @@ pub use dag::DepthDag;
 pub use dec::{Hodge, Operators, apply};
 pub use embed::{DepthLoop, Embedding};
 pub use glam::{DVec2, DVec3};
-pub use input::{ObjOptions, from_obj, penrose, torus, weave};
+pub use input::{ObjOptions, fourbar, from_obj, hexagon, penrose, stairs, torus, weave};
 pub use mesh::{Face, Mescher};
 pub use ops::Smooth;
 

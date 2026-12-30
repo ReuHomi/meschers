@@ -50,41 +50,45 @@ pub fn torus() -> Result<Mescher> {
     )
 }
 
-/// Boundary of a periodic staircase of unit cubes. One circuit advances
-/// (L,L,L), exactly parallel to the orthographic view direction.
-pub fn penrose() -> Result<Mescher> {
-    const L: i32 = 5;
-    let axes = [IVec3::X, IVec3::Y, IVec3::Z];
-    let canonical = |p: IVec3| p - IVec3::splat(L * p.z.div_euclid(L));
-    let camera = |p: IVec3| {
-        let v = p.as_dvec3();
-        DVec3::new(
-            (2. * v.x - v.y - v.z) / 6f64.sqrt(),
-            (v.y - v.z) / 2f64.sqrt(),
-            v.element_sum() / 3f64.sqrt(),
-        )
-    };
-    let mut cubes = vec![];
+const AXES: [IVec3; 3] = [IVec3::X, IVec3::Y, IVec3::Z];
+
+// List the unit cells along straight runs of (direction, length). Return the
+// end point too. It equals the depth period of a closed figure.
+fn walk(runs: &[(IVec3, i32)]) -> (Vec<IVec3>, IVec3) {
+    let mut cells = vec![];
     let mut p = IVec3::ZERO;
-    for dir in axes {
-        for _ in 0..L {
-            cubes.push(p);
-            p += dir
+    for &(step, count) in runs {
+        for _ in 0..count {
+            cells.push(p);
+            p += step
         }
     }
-    let occupied: HashSet<_> = cubes.iter().copied().collect();
+    (cells, p)
+}
+
+/// Boundary of a union of lattice cells that repeats along `period`. The camera
+/// must look exactly along the period. Then the copies coincide on the screen,
+/// and a circuit changes only the depth.
+fn periodic_solid(
+    cells: &[IVec3],
+    period: IVec3,
+    depth: f64,
+    camera: impl Fn(IVec3) -> DVec3,
+) -> Result<Mescher> {
+    let canonical = |p: IVec3| p - period * p.z.div_euclid(period.z);
+    let occupied: HashSet<_> = cells.iter().map(|&p| canonical(p)).collect();
     let mut ids = HashMap::new();
     let mut xy = vec![];
     let mut faces = vec![];
     let mut triangles = vec![];
-    for p in cubes {
-        for (k, axis) in axes.iter().enumerate() {
+    for &p in cells {
+        for (k, axis) in AXES.iter().enumerate() {
             for sign in [-1, 1] {
                 if occupied.contains(&canonical(p + *axis * sign)) {
                     continue;
                 }
                 let a = if sign > 0 { p + *axis } else { p };
-                let (u, v) = (axes[(k + 1) % 3], axes[(k + 2) % 3]);
+                let (u, v) = (AXES[(k + 1) % 3], AXES[(k + 2) % 3]);
                 let mut quad = [a, a + u, a + u + v, a + v];
                 if sign < 0 {
                     quad.swap(1, 3)
@@ -102,7 +106,62 @@ pub fn penrose() -> Result<Mescher> {
             }
         }
     }
-    assemble(xy, faces, triangles, Some(L as f64 * 3f64.sqrt()), true)
+    assemble(xy, faces, triangles, Some(depth), true)
+}
+
+// Look along (1,1,1) at a beam of unit cubes.
+fn beam(runs: &[(IVec3, i32)]) -> Result<Mescher> {
+    let (cells, period) = walk(runs);
+    periodic_solid(&cells, period, period.x as f64 * 3f64.sqrt(), |p| {
+        let v = p.as_dvec3();
+        DVec3::new(
+            (2. * v.x - v.y - v.z) / 6f64.sqrt(),
+            (v.y - v.z) / 2f64.sqrt(),
+            v.element_sum() / 3f64.sqrt(),
+        )
+    })
+}
+
+/// Boundary of a periodic staircase of unit cubes. One circuit advances
+/// (5,5,5), exactly parallel to the orthographic view direction.
+pub fn penrose() -> Result<Mescher> {
+    beam(&AXES.map(|axis| (axis, 5)))
+}
+
+/// Impossible four-bar: a Penrose triangle with one corner replaced by a
+/// fourth beam. One circuit advances (5,5,5).
+pub fn fourbar() -> Result<Mescher> {
+    let [x, y, z] = AXES;
+    beam(&[(x, 8), (y, 5), (-x, 3), (z, 5)])
+}
+
+/// Impossible hexagon: a Penrose triangle with all three corners replaced by
+/// short beams. One circuit advances (4,4,4).
+pub fn hexagon() -> Result<Mescher> {
+    let [x, y, z] = AXES;
+    beam(&[(x, 7), (-z, 3), (y, 7), (-x, 3), (z, 7), (-y, 3)])
+}
+
+/// Penrose stairs: four flights that climb at every step and end where they
+/// start. Each of the 16 steps rises by 0.25. One circuit advances (2,2,4),
+/// exactly parallel to the view direction.
+pub fn stairs() -> Result<Mescher> {
+    const RISE: f64 = 0.25;
+    const THICKNESS: i32 = 4;
+    let [x, y, z] = AXES;
+    let (steps, period) = walk(&[(x + z, 5), (y + z, 5), (z - x, 3), (z - y, 3)]);
+    let cells: Vec<_> = steps
+        .iter()
+        .flat_map(|&p| (0..THICKNESS).map(move |k| p - z * k))
+        .collect();
+    let point = |p: IVec3| p.as_dvec3() * DVec3::new(1., 1., RISE);
+    let view = point(period).normalize();
+    let right = DVec3::Z.cross(view).normalize();
+    let up = view.cross(right);
+    periodic_solid(&cells, period, point(period).length(), |p| {
+        let v = point(p);
+        DVec3::new(v.dot(right), v.dot(up), v.dot(view))
+    })
 }
 
 fn index(s: &str, n: usize) -> Option<usize> {

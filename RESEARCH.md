@@ -6,7 +6,17 @@
 
 The torus is sampled on a 40 × 16 periodic grid and tilted about the x axis. All its depths come from a global scalar. The [Penrose generator](core/src/input.rs) walks five unit steps along each positive coordinate axis in turn. It keeps the exposed faces of the unit cubes along that walk and identifies vertices modulo the translation (5, 5, 5). Projection along (1, 1, 1) removes that translation from the screen and preserves its length as a depth period. The componentwise sum around a triangle is zero. A winding around the long way carries a depth of ±5√3.
 
-The two presets have the same topology. The difference is detected in the edge data, independently of the renderer. The Euclidean norm of the harmonic vector depends on sampling and can differ from the period along a particular loop.
+The other impossible presets use the same construction with a different walk. For a walk that ends at a translation $T$, set the camera along $T$ and identify vertices modulo $T$. The screen position then closes and one circuit changes the depth by $\|T\|$. Draper (1978), cited in the paper, describes the Penrose triangle as one of a family of figures. The two beam figures here replace corners of the triangle with more beams.
+
+| Preset | Walk | $T$ | Period |
+| --- | --- | --- | ---: |
+| `fourbar` | +x 8, +y 5, −x 3, +z 5 | (5, 5, 5) | 5√3 |
+| `hexagon` | +x 7, −z 3, +y 7, −x 3, +z 7, −y 3 | (4, 4, 4) | 4√3 |
+| `stairs` | +x 5, +y 5, −x 3, −y 3, up 0.25 at each step | (2, 2, 4) | 2√6 |
+
+Each step of the stairs is a column four rises thick. Visibility compares the nearest periodic copies, so the separation of overlapping parts must stay below half a period. Columns six rises thick break this rule for these flights, and the construction stops with a crossing error.
+
+The torus and Penrose presets have the same topology. The difference is detected in the edge data, independently of the renderer. The Euclidean norm of the harmonic vector depends on sampling and can differ from the period along a particular loop.
 
 ## Closedness and projection
 
@@ -52,7 +62,7 @@ cargo test --locked -p mescher --test geometry fem_equals_dec_entry_by_entry -- 
 
 The [depth graph](core/src/dag.rs) is separate from mesh adjacency. A sweep over x intervals filters triangle pairs. Polygon clipping finds positive-area intersections in the image. The difference of affine depths reaches its extrema at vertices of the clipped polygon, so sampling those vertices detects order reversals. A topological sort then gives the painter's order. Indistinguishable depths get no constraint.
 
-The torus and Penrose presets retain local depth origins for visibility and recompute overlaps after smoothing. The Penrose preset compares the nearest periodic copies. Imported cut meshes keep their original partial order through smoothing because independently cut pieces can have unrelated depth origins. Large deformations may need new ordering constraints. Subdivision restricts existing relations to overlapping children. Coincident sheets, near-degenerate projections and extreme scales can require manual input cleanup. The screen sweep is quadratic in the worst case.
+All presets except the weave retain local depth origins for visibility and recompute overlaps after smoothing. The impossible presets compare the nearest periodic copies. Imported cut meshes keep their original partial order through smoothing because independently cut pieces can have unrelated depth origins. Large deformations may need new ordering constraints. Subdivision restricts existing relations to overlapping children. Coincident sheets, near-degenerate projections and extreme scales can require manual input cleanup. The screen sweep is quadratic in the worst case.
 
 The [renderer](core/src/render.rs) uses a fixed orthographic camera, flat or interpolated local normals, directional diffuse and specular lighting, and a cool fill. It does not model cast shadows, transparency, inverse rendering or a moving camera.
 
